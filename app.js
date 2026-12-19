@@ -2087,11 +2087,17 @@ async function addSheetFile(file) {
    مفتاح چيميناي مش هنا — هو متخزّن سر على الـWorker.
    ===================================================================== */
 var SUM = {
-  /* لينك سيرفر التلخيص (Cloudflare Worker). سيبها فاضية وهو يقول إن الخدمة مش متوصّلة. */
+  /* لينك سيرفر التلخيص (Cloudflare Worker). */
   endpoint: 'https://notes-summary.abdallahawd4.workers.dev/summarize',
-  maxMB: 12,
+  maxMB: 60,
+  requestMB: 25,
+  chunkMB: 24,
   maxFiles: 20
 };
+var SUM_MIB = 1048576;
+var SUM_REQUEST_BYTES = SUM.requestMB * SUM_MIB;
+var SUM_CHUNK_BYTES = Math.min(SUM.chunkMB * SUM_MIB, SUM_REQUEST_BYTES - SUM_MIB);
+var SUM_MAX_INPUT_BYTES = SUM.maxMB * SUM_MIB;
 
 var sumFiles = [];      /* {file, kind:'pdf'|'image'} */
 var sumLen = 'medium';  /* short | medium | long */
@@ -2126,6 +2132,9 @@ function renderSum() {
     x.addEventListener('click', function () {
       sumFiles.splice(i, 1);
       renderSum();
+      if (sumFiles.reduce(function (n, f) { return n + f.file.size; }, 0) > SUM_CHUNK_BYTES) {
+        setSumStatus('الملفات هتتوزع على أكتر من طلب. كل جزء بيستهلك طلبًا من الحد اليومي.', '');
+      } else setSumStatus('', '');
     });
     li.appendChild(ic); li.appendChild(nm); li.appendChild(sz); li.appendChild(x);
     ul.appendChild(li);
@@ -2145,12 +2154,15 @@ function addSumFiles(fileList) {
     var isImg = /^image\//i.test(f.type);
     if (!isPdf && !isImg) { msg = '"' + f.name + '" مش PDF ولا صورة.'; return; }
     if (sumFiles.length >= SUM.maxFiles) { msg = 'عدد الملفات وصل الحد (' + SUM.maxFiles + ').'; return; }
-    if (total + f.size > SUM.maxMB * 1048576) { msg = 'الحجم كبر على ' + SUM.maxMB + ' ميجا. شيل ملف أو قسّمه.'; return; }
+    if (total + f.size > SUM_MAX_INPUT_BYTES) { msg = 'الحجم الإجمالي أكبر من ' + SUM.maxMB + ' ميجا. شيل ملف أو قلّل حجم الملفات.'; return; }
     total += f.size;
     sumFiles.push({ file: f, kind: isPdf ? 'pdf' : 'image' });
   });
   renderSum();
-  setSumStatus(msg, msg ? 'err' : '');
+  if (msg) setSumStatus(msg, 'err');
+  else if (sumFiles.reduce(function (n, f) { return n + f.file.size; }, 0) > SUM_CHUNK_BYTES) {
+    setSumStatus('الملفات هتتوزع على أكتر من طلب. كل جزء بيستهلك طلبًا من الحد اليومي.', '');
+  } else setSumStatus('', '');
 }
 
 function fileToBase64(blob) {
@@ -2165,12 +2177,105 @@ function fileToBase64(blob) {
   });
 }
 
+async function makePdfPageChunk(sourceDoc, startPage, endPage) {
+  var out = await PDFLib.PDFDocument.create();
+  var indices = [];
+  for (var i = startPage; i < endPage; i++) indices.push(i);
+  var copied = await out.copyPages(sourceDoc, indices);
+  copied.forEach(function (page) { out.addPage(page); });
+  return await out.save();
+}
+
+async function forEachPdfChunk(file, onChunk) {
+  var sourceDoc;
+  try {
+    sourceDoc = await PDFLib.PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: true });
+  } catch (e) {
+    throw new Error('مش قادر أفتح PDF «' + file.name + '» عشان أقسمه. اتأكد إنه مش محمي بكلمة سر.');
+  }
+
+  var pageCount = sourceDoc.getPageCount();
+  if (!pageCount) throw new Error('ملف PDF «' + file.name + '» مفيهوش صفحات.');
+
+  var start = 0;
+  var estimatedPages = Math.max(1, Math.floor(pageCount * SUM_CHUNK_BYTES / file.size * 0.9));
+  while (start < pageCount) {
+    var take = Math.min(pageCount - start, estimatedPages);
+    var end = start + take;
+    showOverlay('بنجهّز صفحات ' + (start + 1) + '–' + end + ' من ' + pageCount + ' في «' + file.name + '»…');
+    await nextFrame();
+    var bytes = await makePdfPageChunk(sourceDoc, start, end);
+
+    while (bytes.byteLength > SUM_CHUNK_BYTES && end - start > 1) {
+      var previousTake = end - start;
+      take = Math.max(1, Math.floor(previousTake * SUM_CHUNK_BYTES / bytes.byteLength * 0.9));
+      if (take >= previousTake) take = previousTake - 1;
+      end = start + take;
+      showOverlay('بنظبط حجم جزء PDF (صفحات ' + (start + 1) + '–' + end + ')…');
+      await nextFrame();
+      bytes = await makePdfPageChunk(sourceDoc, start, end);
+    }
+
+    if (bytes.byteLength > SUM_CHUNK_BYTES) {
+      throw new Error('صفحة كبيرة جدًا في «' + file.name + '» ومش هتدخل في جزء آمن للإرسال.');
+    }
+
+    var partBlob = new Blob([bytes], { type: 'application/pdf' });
+    await onChunk(partBlob, start + 1, end, pageCount);
+    var usedPages = end - start;
+    estimatedPages = Math.max(1, Math.floor(usedPages * SUM_CHUNK_BYTES / Math.max(1, bytes.byteLength) * 0.9));
+    start = end;
+    partBlob = null;
+    bytes = null;
+  }
+}
+
+function summaryRequestError(response, data) {
+  var code = (data && data.code) || '';
+  if (code === 'limit' || response.status === 429) {
+    return 'الحد المجاني للملخصات خلص النهاردة. الملخصات بترجع تاني بكرة — الملفات اللي رفعتها لسه موجودة هنا.';
+  }
+  if (code === 'too_big' || response.status === 413) {
+    return 'جزء من الملفات أكبر من حد الإرسال. قلّل حجم الملفات أو قسّم الـPDF يدويًا.';
+  }
+  if (code === 'not_configured') return 'خدمة التلخيص مش متظبّطة على السيرفر لسه.';
+  return (data && data.message) || 'حصلت مشكلة في التلخيص. جرّب تاني.';
+}
+
+async function requestSummary(items, focus, progressText) {
+  var payload = [];
+  for (var i = 0; i < items.length; i++) {
+    showOverlay('بنجهّز ' + progressText + '…');
+    await nextFrame();
+    payload.push({ mime: items[i].mime, data: await fileToBase64(items[i].blob) });
+  }
+
+  showOverlay('بنلخّص ' + progressText + '…');
+  await nextFrame();
+  var res;
+  try {
+    res = await fetch(SUM.endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ files: payload, length: sumLen, focus: focus })
+    });
+  } catch (e) {
+    throw new Error('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.');
+  }
+
+  var data = null;
+  try { data = await res.json(); } catch (e) { data = null; }
+  if (!res.ok || !data || data.ok !== true) throw new Error(summaryRequestError(res, data));
+  return data.summary;
+}
+
 async function summarizeNow() {
   if (sumBusy || !sumFiles.length) return;
   if (!SUM.endpoint) {
     setSumStatus('خدمة التلخيص لسه مش متوصّلة (لينك السيرفر مش متحطوط).', 'err');
     return;
   }
+
   sumBusy = true;
   renderSum();
   setSumStatus('');
@@ -2178,65 +2283,60 @@ async function summarizeNow() {
   if (dl) dl.remove();
 
   try {
-    var payload = [];
+    var focus = $('sumFocus').value.trim();
+    var summaries = [];
+    var requestCount = 0;
+    var pending = [];
+    var pendingBytes = 0;
+
+    async function flushPending() {
+      if (!pending.length) return;
+      requestCount++;
+      summaries.push(await requestSummary(pending, focus, 'الملفات المختارة'));
+      pending = [];
+      pendingBytes = 0;
+    }
+
+    async function addToPending(item) {
+      if (item.blob.size > SUM_CHUNK_BYTES) throw new Error('الملف بعد التجهيز أكبر من حد الجزء الآمن (' + SUM.chunkMB + ' ميجا).');
+      if (pendingBytes + item.blob.size > SUM_CHUNK_BYTES) await flushPending();
+      pending.push(item);
+      pendingBytes += item.blob.size;
+    }
+
     for (var i = 0; i < sumFiles.length; i++) {
-      showOverlay('بنجهّز الملف ' + (i + 1) + ' من ' + sumFiles.length + '…');
-      await nextFrame();
-      var f = sumFiles[i];
-      var blob = f.file, mime = '';
-      if (f.kind === 'image') {
-        blob = await reencode(f.file, 1600, 0.8);
+      var selected = sumFiles[i];
+      if (selected.kind === 'pdf' && selected.file.size > SUM_CHUNK_BYTES) {
+        await flushPending();
+        var partIndex = 0;
+        await forEachPdfChunk(selected.file, async function (blob, firstPage, lastPage, totalPages) {
+          partIndex++;
+          requestCount++;
+          var label = 'الجزء ' + arDigits(partIndex) + ' من «' + selected.file.name + '» (الصفحات ' + arDigits(firstPage) + '–' + arDigits(lastPage) + ' من ' + arDigits(totalPages) + ')';
+          summaries.push(await requestSummary([{ blob: blob, mime: 'application/pdf' }], focus, label));
+        });
+        continue;
+      }
+
+      var blob = selected.file;
+      var mime = '';
+      if (selected.kind === 'image') {
+        blob = await reencode(selected.file, 1600, 0.8);
         mime = 'image/jpeg';
       } else {
-        if (f.file.size > SUM.maxMB * 1048576) {
-          throw new Error('"' + f.file.name + '" أكبر من ' + SUM.maxMB + ' ميجا — قسّمه لملفين.');
-        }
         mime = 'application/pdf';
       }
-      payload.push({ mime: mime, data: await fileToBase64(blob) });
+      await addToPending({ blob: blob, mime: mime, name: selected.file.name });
     }
+    await flushPending();
 
-    showOverlay('بنلخّص… ده بياخد من نص دقيقة لدقيقة.');
+    showOverlay('بنعمل ملف الملخص النهائي…');
     await nextFrame();
-
-    var focus = $('sumFocus').value.trim();
-    var res = null;
-    try {
-      res = await fetch(SUM.endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ files: payload, length: sumLen, focus: focus })
-      });
-    } catch (e) {
-      throw new Error('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.');
-    }
-
-    var data = null;
-    try { data = await res.json(); } catch (e) { data = null; }
-
-    if (!res.ok || !data || data.ok !== true) {
-      var code = (data && data.code) || '';
-      if (code === 'limit' || res.status === 429) {
-        setSumStatus('الحد المجاني للملخصات خلص النهاردة. الملخصات بترجع تاني بكرة — الملفات اللي رفعتها لسه موجودة هنا.', 'err');
-      } else if (code === 'too_big' || res.status === 413) {
-        setSumStatus('الملفات كبيرة على الرفع. قلّل عدد الصور أو قسّم الـPDF.', 'err');
-      } else if (code === 'not_configured') {
-        setSumStatus('خدمة التلخيص مش متظبّطة على السيرفر لسه.', 'err');
-      } else {
-        setSumStatus((data && data.message) || 'حصلت مشكلة في التلخيص. جرّب تاني.', 'err');
-      }
-      hideOverlay();
-      sumBusy = false;
-      renderSum();
-      return;
-    }
-
-    showOverlay('بنعمل ملف الملخص…');
-    await nextFrame();
-    var out = await buildSummaryPdf(data.summary);
+    var out = await buildSummaryPdf(summaries.join('\n\n'));
     var name = 'ملخص-' + new Date().toISOString().slice(0, 10) + '.pdf';
     offerDownload(out.blob, name, $('sumStatus').parentNode);
-    setSumStatus('تم ✓ الملخص جاهز: ' + out.pages + ' صفحة (' + fmtSize(out.blob.size) + ').', 'ok');
+    var partsNote = requestCount > 1 ? ' اتلخّص على ' + arDigits(requestCount) + ' أجزاء.' : '';
+    setSumStatus('تم ✓ الملخص جاهز: ' + out.pages + ' صفحة (' + fmtSize(out.blob.size) + ').' + partsNote, 'ok');
   } catch (err) {
     console.error(err);
     setSumStatus((err && err.message) ? err.message : 'حصلت مشكلة. جرّب تاني.', 'err');
