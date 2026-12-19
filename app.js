@@ -2199,12 +2199,13 @@ async function summarizeNow() {
     showOverlay('بنلخّص… ده بياخد من نص دقيقة لدقيقة.');
     await nextFrame();
 
+    var focus = $('sumFocus').value.trim();
     var res = null;
     try {
       res = await fetch(SUM.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ files: payload, length: sumLen })
+        body: JSON.stringify({ files: payload, length: sumLen, focus: focus })
       });
     } catch (e) {
       throw new Error('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.');
