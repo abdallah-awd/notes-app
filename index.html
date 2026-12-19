@@ -27,9 +27,17 @@
     </button>
   </section>
 
-  <section class="add-row">
-    <label class="big-btn primary" for="pickImages">
+  <section class="add-row one">
+    <label class="big-btn primary" for="camera">
       <span class="ico">📷</span>
+      <span>صوّر الورقة</span>
+    </label>
+    <input id="camera" type="file" accept="image/*" capture="environment" hidden>
+  </section>
+
+  <section class="add-row">
+    <label class="big-btn" for="pickImages">
+      <span class="ico">🖼️</span>
       <span>إضافة صور</span>
     </label>
     <input id="pickImages" type="file" accept="image/*" multiple hidden>
@@ -41,9 +49,21 @@
   </section>
 
   <div id="listWrap" class="list-wrap is-empty">
-    <p class="empty-msg" id="emptyMsg">مفيش حاجة لسه.<br>ابدأ بإضافة صور المحاضرات.</p>
+    <p class="empty-msg" id="emptyMsg">مفيش حاجة لسه.<br>صوّر الورقة أو ضيف صور من المعرض.</p>
     <ul id="list" class="list"></ul>
   </div>
+
+  <section class="quality" aria-label="حجم الملف">
+    <div class="q-head">
+      <span class="q-title">حجم ملف الـPDF</span>
+      <span id="sizeLine" class="q-size">—</span>
+    </div>
+    <div class="q-btns">
+      <button class="q-btn" data-q="small" type="button"><b>صغير</b><span>للواتساب</span></button>
+      <button class="q-btn" data-q="medium" type="button"><b>متوسط</b><span>متوازن</span></button>
+      <button class="q-btn is-on" data-q="high" type="button"><b>عالي</b><span>أوضح قراءة</span></button>
+    </div>
+  </section>
 
   <section class="build-row">
     <button id="buildBtn" class="big-btn build" type="button" disabled>إنشاء ملف PDF</button>
@@ -58,11 +78,30 @@
   </div>
 </div>
 
+<div id="corner" class="corner" hidden>
+  <div class="corner-bar">
+    <button id="cornerCancel" class="c-btn" type="button">إلغاء</button>
+    <span class="c-title">اسحب الزوايا الأربع على حدود الورقة</span>
+    <button id="cornerDone" class="c-btn primary" type="button">تم</button>
+  </div>
+  <div class="corner-stage" id="cornerStage">
+    <canvas id="cornerCanvas"></canvas>
+    <div id="loupe" class="loupe" hidden>
+      <canvas id="loupeCanvas" width="150" height="150"></canvas>
+      <i class="loupe-dot"></i>
+    </div>
+  </div>
+  <div class="corner-foot">
+    <button id="cornerAuto" class="c-btn" type="button">الزوايا التلقائية</button>
+    <p class="c-hint">بعد «تم» الصورة بتتعالج من جديد بالزوايا اللي ظبطتها.</p>
+  </div>
+</div>
+
 <footer class="foot">
   <span id="footNote">كل حاجة بتتعمل على جهازك. مفيش صور بتطلع على أي سيرفر.</span>
 </footer>
 
-<script src="vendor/pdflib.min.js"></script>
+<script src="vendor/pdf-lib.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

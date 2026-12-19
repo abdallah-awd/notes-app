@@ -83,7 +83,7 @@ body{
   flex:0 0 auto;width:26px;height:26px;border-radius:50%;background:#eef1f0;
   color:var(--muted);font-size:13px;display:flex;align-items:center;justify-content:center;
 }
-.item .acts{display:flex;flex-direction:column;gap:4px}
+.item .acts{display:grid;grid-template-columns:repeat(2,40px);gap:4px;flex:0 0 auto}
 .icon-btn{
   width:40px;height:34px;border:1px solid var(--line);background:#fff;border-radius:9px;
   font-size:15px;line-height:1;color:var(--ink);cursor:pointer;font-family:inherit;
@@ -123,3 +123,60 @@ body{
   body{max-width:560px;margin:0 auto}
   .item .thumb{width:76px;height:100px}
 }
+
+/* ===== زرار الكاميرا (صف لوحده) ===== */
+.add-row.one{grid-template-columns:1fr}
+
+/* ===== اختيار حجم الملف ===== */
+.quality{margin:0 0 14px;border:1.5px solid var(--line);border-radius:var(--radius);background:var(--card);padding:10px 12px 12px}
+.q-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px}
+.q-title{font-size:14px;font-weight:600}
+.q-size{font-size:13px;color:var(--brand-dark);font-weight:700}
+.q-btns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.q-btn{
+  min-height:48px;padding:6px 4px;border:1.5px solid var(--line);background:#fff;border-radius:12px;
+  font-family:inherit;color:var(--ink);cursor:pointer;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:1px;
+}
+.q-btn b{font-size:14px}
+.q-btn span{font-size:11px;color:var(--muted)}
+.q-btn.is-on{border-color:var(--brand);background:#e9f5f3}
+.q-btn.is-on b{color:var(--brand-dark)}
+
+/* ===== محرّر الزوايا ===== */
+body.no-scroll{overflow:hidden}
+.corner{
+  position:fixed;inset:0;z-index:70;background:#0d1413;color:#fff;
+  display:flex;flex-direction:column;
+  padding:calc(8px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom));
+}
+.corner[hidden]{display:none}
+.corner-bar{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.c-title{flex:1 1 auto;text-align:center;font-size:13px;color:#dfe7e5;line-height:1.3}
+.c-btn{
+  min-height:44px;padding:8px 14px;border-radius:12px;border:1.5px solid #33403d;
+  background:#1a2321;color:#fff;font-family:inherit;font-size:15px;cursor:pointer;
+}
+.c-btn.primary{background:var(--brand);border-color:var(--brand);font-weight:700}
+.corner-stage{
+  flex:1 1 auto;position:relative;display:flex;align-items:center;justify-content:center;
+  overflow:hidden;touch-action:none;
+}
+#cornerCanvas{touch-action:none;display:block;border-radius:6px;background:#000}
+.loupe{
+  position:absolute;width:150px;height:150px;border-radius:50%;overflow:hidden;
+  border:3px solid #fff;box-shadow:0 6px 20px rgba(0,0,0,.5);pointer-events:none;
+  transform:translate(-50%,-50%);
+}
+.loupe[hidden]{display:none}
+.loupe canvas{width:150px;height:150px;display:block}
+.loupe-dot{
+  position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;
+  border-radius:50%;border:2px solid #19c3b4;background:rgba(25,195,180,.35);
+}
+.corner-foot{display:flex;align-items:center;gap:10px;margin-top:8px}
+.c-hint{flex:1 1 auto;margin:0;font-size:11px;color:#9fb0ac;line-height:1.35}
+
+.icon-btn.corner-btn{font-size:16px}
+.icon-btn.corner-btn.on{background:#e9f5f3;border-color:var(--brand);color:var(--brand-dark)}
+.q-size.is-calc{color:var(--muted);font-weight:500}

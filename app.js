@@ -16,11 +16,24 @@ var CONFIG = {
   cleanContrast: 0.22        // حِدّة الأبيض والأسود (0.15 هادي / 0.3 حاد)
 };
 
+/* اختيارات حجم الملف: كل اختيار = أقصى طول للصورة + جودة الضغط.
+   «عالي» هو نفسه الإعداد الأصلي، فلو المستخدم مالمسش الاختيار
+   الملف بيطلع زي ما هو بالظبط. */
+var QUALITY = {
+  high:   { label: 'عالي',   maxPx: 1900, q: 0.86 },
+  medium: { label: 'متوسط',  maxPx: 1400, q: 0.74 },
+  small:  { label: 'صغير',   maxPx: 1000, q: 0.60 }
+};
+
 /* ---------- 2) الحالة ---------- */
 var items = [];              // كل عنصر: صورة أو PDF
 var mode = 'clean';          // 'clean' أو 'color'
 var busy = false;
 var seq = 1;
+var quality = 'high';        // high | medium | small
+var preview = null;          // آخر ملف اتبنى (بنعرض حجمه قبل التنزيل)
+var previewTimer = null;
+var pdfBusy = false;
 
 var $ = function (id) { return document.getElementById(id); };
 var listEl = $('list'), listWrap = $('listWrap'), statusEl = $('status');
@@ -104,7 +117,7 @@ async function addFiles(fileList) {
   }
 
   hideOverlay();
-  busy = false; updateBuildBtn();
+  busy = false; updateBuildBtn(); schedulePreview();
   if (items.length) setStatus('جاهز. رتّب الصفحات وبعدين اضغط "إنشاء ملف PDF".');
 }
 
@@ -115,7 +128,9 @@ async function addOneImage(file) {
     items.push({
       id: 'i' + (seq++), kind: 'image', name: file.name, srcFile: file,
       blob: res.blob, w: res.w, h: res.h, thumb: res.thumb,
-      note: res.note, sizeText: fmtSize(res.blob.size)
+      note: res.note, sizeText: fmtSize(res.blob.size),
+      quad: null, autoQuad: res.autoQuad, startQuad: res.startQuad,
+      autoBox: res.autoBox, q: null
     });
   } finally {
     URL.revokeObjectURL(loaded.url);
@@ -160,13 +175,22 @@ function render() {
     var note = document.createElement('div');
     note.className = 'note' + (it.note && it.note.indexOf('⚠') === 0 ? ' warn' : '');
     note.textContent = it.kind === 'pdf'
-      ? ('PDF — ' + it.pages + ' صفحة — ' + it.sizeText)
+      ? (it.pages + ' صفحات · ' + it.sizeText)
       : (it.note || ('صورة — ' + it.sizeText));
     meta.appendChild(note);
     li.appendChild(meta);
 
     var acts = document.createElement('div');
     acts.className = 'acts';
+    if (it.kind === 'image') {
+      var cor = document.createElement('button');
+      cor.type = 'button'; cor.className = 'icon-btn corner-btn' + (it.quad ? ' on' : '');
+      cor.textContent = '✥';
+      cor.title = 'عدّل الزوايا بنفسك';
+      cor.setAttribute('aria-label', 'عدّل الزوايا بنفسك');
+      cor.onclick = function () { openCornerEditor(it); };
+      acts.appendChild(cor);
+    }
     var up = document.createElement('button');
     up.type = 'button'; up.className = 'icon-btn'; up.textContent = '▲';
     up.title = 'طلع فوق'; up.disabled = idx === 0;
@@ -202,6 +226,7 @@ function render() {
   });
 
   updateBuildBtn();
+  schedulePreview();
 }
 var dragFrom = -1;
 
@@ -244,15 +269,17 @@ async function reprocessAll() {
     await nextFrame();
     try {
       var loaded = await loadImageFromFile(imgs[i].srcFile);
-      var res = await processPhoto(loaded.img);
+      var res = await processPhoto(loaded.img, imgs[i].quad);
       URL.revokeObjectURL(loaded.url);
       imgs[i].blob = res.blob; imgs[i].w = res.w; imgs[i].h = res.h;
       imgs[i].thumb = res.thumb; imgs[i].note = res.note;
       imgs[i].sizeText = fmtSize(res.blob.size);
+      imgs[i].autoQuad = res.autoQuad; imgs[i].startQuad = res.startQuad;
+      imgs[i].autoBox = res.autoBox; imgs[i].q = null;
     } catch (e) { console.error(e); }
     render();
   }
-  hideOverlay(); busy = false; updateBuildBtn();
+  hideOverlay(); busy = false; updateBuildBtn(); schedulePreview();
 }
 
 /* ---------- 4) معالجة الصور ----------
@@ -368,7 +395,11 @@ function analyzePage(srcCanvas) {
            minSide(quad) > 0.18 * Math.max(aw, ah) && inside && dev < 30;
   /* التصحيح بالمنظور بيتم بس لو الزوايا الأربع باينة جوه الصورة،
      وإلا بنقص مستطيل ونسوّي الميل بس */
-  return { quad: ok ? quad : null, box: bestBox, aw: aw, ah: ah, ok: ok, ratio: ratio, dev: dev, inside: inside };
+  /* rawQuad = أحسن تقدير للزوايا حتى لو اترفض؛ محرّر الزوايا بيبدأ منه
+     عشان المستخدم يلاقي المقابض قريبة من الورقة على طول */
+  var rawOk = ratio > 0.2 && ratio < 0.995 && isConvex(quad) && minSide(quad) > 0.12 * Math.max(aw, ah);
+  return { quad: ok ? quad : null, rawQuad: rawOk ? quad : null,
+           box: bestBox, aw: aw, ah: ah, ok: ok, ratio: ratio, dev: dev, inside: inside };
 }
 
 function morph(mask, w, h, r, dilate) {
@@ -571,7 +602,7 @@ function rotateCanvas(canvas, deg) {
 
 /* أي منطقة غامقة متصلة بحافة الصفحة = خلفية (ترابيزة/غلاف كشكول)،
    فبنسطّحها أبيض. الحد الأقصى 12% من الصفحة عشان مانمسحش محتوى حقيقي. */
-function cleanBorderBackground(canvas) {
+function cleanBorderBackground(canvas, inset) {
   var w = canvas.width, h = canvas.height, n = w * h;
   var ctx = canvas.getContext('2d', { willReadFrequently: true });
   var img = ctx.getImageData(0, 0, w, h);
@@ -602,9 +633,12 @@ function cleanBorderBackground(canvas) {
     return cells;
   }
 
+  /* inset = نبدأ البحث من حلقة جوه الحافة بكام بكسل (بيستخدَم بعد الزوايا
+     اليدوية، لما قطعة من الترابيزة تفضل لازقة في الحافة) */
+  var ins = Math.max(0, Math.min(inset || 0, Math.floor(Math.min(w, h) / 20)));
   var seeds = [];
-  for (var x2 = 0; x2 < w; x2++) { seeds.push(x2); seeds.push((h - 1) * w + x2); }
-  for (var y2 = 0; y2 < h; y2++) { seeds.push(y2 * w); seeds.push(y2 * w + w - 1); }
+  for (var x2 = ins; x2 < w - ins; x2++) { seeds.push(ins * w + x2); seeds.push((h - 1 - ins) * w + x2); }
+  for (var y2 = ins; y2 < h - ins; y2++) { seeds.push(y2 * w + ins); seeds.push(y2 * w + w - 1 - ins); }
 
   for (var s2 = 0; s2 < seeds.length; s2++) {
     var sd = seeds[s2];
@@ -790,7 +824,7 @@ function boxBlur(arr, w, h, r) {
 }
 
 /* المعالجة الكاملة لصورة واحدة */
-async function processPhoto(imgEl) {
+async function processPhoto(imgEl, manualQuad) {
   var maxPx = CONFIG.workMaxPx;
   var s = Math.min(1, maxPx / Math.max(imgEl.naturalWidth || imgEl.width, imgEl.naturalHeight || imgEl.height));
   var w = Math.max(1, Math.round((imgEl.naturalWidth || imgEl.width) * s));
@@ -804,8 +838,21 @@ async function processPhoto(imgEl) {
   await nextFrame();
   var an = analyzePage(src);
   var work, note;
+  var norm = function (q) {
+    return q.map(function (p) { return { x: p.x / an.aw, y: p.y / an.ah }; });
+  };
+  var autoQuad = (an.ok && an.quad) ? norm(an.quad) : null;
+  var startQuad = autoQuad || (an.rawQuad ? norm(an.rawQuad) : null);
 
-  if (an.ok && an.quad) {
+  if (manualQuad && manualQuad.length === 4) {
+    /* زوايا سحبها المستخدم بنفسه: بنمدّدها لمستطيل على طول،
+       وبعدها بنسوّي أي ميل بسيط باقي من دقة السحب بالصباع */
+    var mq = manualQuad.map(function (p) { return { x: p.x * w, y: p.y * h }; });
+    work = warpToRect(src, mq, 1, maxPx);
+    var mang = estimateSkew(work);
+    work = rotateCanvas(work, mang);
+    note = 'زوايا يدوية — تصحيح منظور' + (Math.abs(mang) >= 0.5 ? ' (ميل ' + mang.toFixed(1) + '°)' : '');
+  } else if (an.ok && an.quad) {
     var scale = w / an.aw;
     work = warpToRect(src, an.quad, scale, maxPx);
     note = 'مستقيمة ومقصوصة — تصحيح منظور';
@@ -824,51 +871,133 @@ async function processPhoto(imgEl) {
   work = trimDarkEdges(work);
   work = cleanBorderBackground(work);
   var blob = await canvasToJpegBlob(work, CONFIG.jpegQuality);
-  return { blob: blob, w: work.width, h: work.height, thumb: makeThumb(work, 160), note: note };
+  return { blob: blob, w: work.width, h: work.height, thumb: makeThumb(work, 160),
+           note: note, autoQuad: autoQuad, startQuad: startQuad,
+           autoBox: an.box ? { x0: an.box.x0 / an.aw, y0: an.box.y0 / an.ah,
+                               x1: an.box.x1 / an.aw, y1: an.box.y1 / an.ah } : null };
 }
 
 /* ---------- 5) إنشاء الـPDF ---------- */
+/* بنبني الملف ونرجّعه من غير ما ننزّله، عشان نعرض حجمه الأول. */
+async function composePdf(withProgress) {
+  var A4 = [595.28, 841.89];
+  var out = await PDFLib.PDFDocument.create();
+  out.setTitle(CONFIG.appName + ' — ملاحظات');
+  out.setCreator(CONFIG.appName);
+  out.setProducer(CONFIG.appName);
+  var m = CONFIG.pdfMarginPt;
+
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i];
+    if (withProgress) {
+      showOverlay('بنجهّز الصفحة ' + (i + 1) + ' من ' + items.length + '…');
+      await nextFrame();
+    }
+
+    if (it.kind === 'image') {
+      var bytes = new Uint8Array(await (await blobFor(it)).arrayBuffer());
+      var jpg = await out.embedJpg(bytes);
+      var portrait = jpg.height >= jpg.width;
+      var pw = portrait ? A4[0] : A4[1], ph = portrait ? A4[1] : A4[0];
+      var page = out.addPage([pw, ph]);
+      var sc = Math.min((pw - 2 * m) / jpg.width, (ph - 2 * m) / jpg.height);
+      var dw = jpg.width * sc, dh = jpg.height * sc;
+      page.drawImage(jpg, { x: (pw - dw) / 2, y: (ph - dh) / 2, width: dw, height: dh });
+    } else {
+      var srcDoc = await PDFLib.PDFDocument.load(it.bytes.slice(0), { ignoreEncryption: true });
+      var pages = await out.copyPages(srcDoc, srcDoc.getPageIndices());
+      for (var k = 0; k < pages.length; k++) out.addPage(pages[k]);
+    }
+  }
+
+  if (withProgress) { showOverlay('بنحفظ الملف…'); await nextFrame(); }
+  var outBytes = await out.save();
+  return { blob: new Blob([outBytes], { type: 'application/pdf' }), pages: out.getPageCount() };
+}
+
+/* صور بجودة الاختيار الحالي. «عالي» = نفس الصورة الأصلية بالظبط،
+   فمفيش أي إعادة ضغط ولما الاختيار يفضل على «عالي» الناتج ما بيتغيرش. */
+async function blobFor(it) {
+  if (quality === 'high' || !it.blob) return it.blob;
+  it.q = it.q || {};
+  if (it.q[quality]) return it.q[quality];
+  var pr = QUALITY[quality];
+  var b = await reencode(it.blob, pr.maxPx, pr.q);
+  it.q[quality] = b;
+  return b;
+}
+
+function reencode(blob, maxPx, q) {
+  return new Promise(function (resolve, reject) {
+    var url = URL.createObjectURL(blob);
+    var im = new Image();
+    im.onload = function () {
+      var s = Math.min(1, maxPx / Math.max(im.naturalWidth, im.naturalHeight));
+      var c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(im.naturalWidth * s));
+      c.height = Math.max(1, Math.round(im.naturalHeight * s));
+      var ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(im, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      canvasToJpegBlob(c, q).then(resolve, reject);
+    };
+    im.onerror = function () { URL.revokeObjectURL(url); reject(new Error('مش قادر أضغط الصورة')); };
+    im.src = url;
+  });
+}
+
+function stateKey() {
+  return quality + '|' + mode + '|' + items.map(function (it) {
+    return it.id + (it.quad ? 'm' : '');
+  }).join(',');
+}
+
+/* بنحسب الملف في الخلفية عشان نعرض حجمه قبل التنزيل */
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  var sizeLine = $('sizeLine');
+  if (items.length && (!preview || preview.key !== stateKey())) {
+    sizeLine.textContent = 'بيتحسب…';
+    sizeLine.classList.add('is-calc');
+  }
+  previewTimer = setTimeout(buildPreview, 450);
+}
+async function buildPreview() {
+  var sizeLine = $('sizeLine');
+  if (!items.length) { preview = null; sizeLine.textContent = '—'; return; }
+  if (busy || pdfBusy) { schedulePreview(); return; }
+  var key = stateKey();
+  if (preview && preview.key === key) return;
+  pdfBusy = true;
+  sizeLine.textContent = 'بيتحسب…';
+  sizeLine.classList.add('is-calc');
+  try {
+    var res = await composePdf(false);
+    preview = { blob: res.blob, pages: res.pages, key: key };
+    sizeLine.textContent = fmtSize(res.blob.size) + ' · ' + res.pages + ' صفحة';
+  } catch (err) {
+    console.error(err);
+    sizeLine.textContent = '—';
+  }
+  sizeLine.classList.remove('is-calc');
+  pdfBusy = false;
+}
+
 async function buildPdf() {
   if (!items.length || busy) return;
   busy = true; updateBuildBtn();
   setStatus('');
-  var A4 = [595.28, 841.89];
   try {
-    var out = await PDFLib.PDFDocument.create();
-    out.setTitle(CONFIG.appName + ' — ملاحظات');
-    out.setCreator(CONFIG.appName);
-    out.setProducer(CONFIG.appName);
-    var m = CONFIG.pdfMarginPt;
-
-    for (var i = 0; i < items.length; i++) {
-      var it = items[i];
-      showOverlay('بنجهّز الصفحة ' + (i + 1) + ' من ' + items.length + '…');
-      await nextFrame();
-
-      if (it.kind === 'image') {
-        var bytes = new Uint8Array(await it.blob.arrayBuffer());
-        var jpg = await out.embedJpg(bytes);
-        var portrait = jpg.height >= jpg.width;
-        var pw = portrait ? A4[0] : A4[1], ph = portrait ? A4[1] : A4[0];
-        var page = out.addPage([pw, ph]);
-        var sc = Math.min((pw - 2 * m) / jpg.width, (ph - 2 * m) / jpg.height);
-        var dw = jpg.width * sc, dh = jpg.height * sc;
-        page.drawImage(jpg, { x: (pw - dw) / 2, y: (ph - dh) / 2, width: dw, height: dh });
-      } else {
-        var srcDoc = await PDFLib.PDFDocument.load(it.bytes.slice(0), { ignoreEncryption: true });
-        var pages = await out.copyPages(srcDoc, srcDoc.getPageIndices());
-        for (var k = 0; k < pages.length; k++) out.addPage(pages[k]);
-      }
-    }
-
-    showOverlay('بنحفظ الملف…');
-    await nextFrame();
-    var outBytes = await out.save();
-    var total = out.getPageCount();
-    var blob = new Blob([outBytes], { type: 'application/pdf' });
+    var res;
+    if (preview && preview.key === stateKey()) res = preview;
+    else res = await composePdf(true);
+    preview = { blob: res.blob, pages: res.pages, key: stateKey() };
+    $('sizeLine').textContent = fmtSize(res.blob.size) + ' · ' + res.pages + ' صفحة';
     var name = (CONFIG.appName || 'notes') + '-' + new Date().toISOString().slice(0, 10) + '.pdf';
-    offerDownload(blob, name);
-    setStatus('تم ✓ ملف فيه ' + total + ' صفحة (' + fmtSize(blob.size) + ').', 'ok');
+    offerDownload(res.blob, name);
+    setStatus('تم ✓ ملف فيه ' + res.pages + ' صفحة (' + fmtSize(res.blob.size) + ').', 'ok');
   } catch (err) {
     console.error(err);
     setStatus('حصلت مشكلة: ' + (err && err.message ? err.message : 'مش قادر أطلع الملف'), 'err');
@@ -892,6 +1021,245 @@ function offerDownload(blob, filename) {
   setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
 }
 
+
+/* ---------- 6) محرّر الزوايا اليدوي ----------
+   بيفتح الصورة الأصلية، وبنسحب 4 زوايا ونمدّدها لمستطيل.
+   فيه عدسة مكبّرة تحت الصباع عشان التحديد يبقى دقيق بالإبهام.
+   لو المستخدم ماسحبش أي زاوية، بيرجع للتلقائي زي الأول. */
+var ce = null;   /* {item, img, url, quad, moved, drag, dw, dh, dpr} */
+
+function openCornerEditor(it) {
+  if (!it || it.kind !== 'image' || !it.srcFile || busy) return;
+  showOverlay('بنفتح الصورة…');
+  loadImageFromFile(it.srcFile).then(function (loaded) {
+    hideOverlay();
+    var quad;
+    if (it.quad) {
+      quad = it.quad.map(function (p) { return { x: p.x, y: p.y }; });
+    } else if (it.autoQuad) {
+      quad = it.autoQuad.map(function (p) { return { x: p.x, y: p.y }; });
+    } else if (it.startQuad) {
+      quad = it.startQuad.map(function (p) { return { x: p.x, y: p.y }; });
+    } else if (it.autoBox && (it.autoBox.x1 - it.autoBox.x0) * (it.autoBox.y1 - it.autoBox.y0) > 0.25) {
+      var bx = it.autoBox;
+      quad = [{ x: bx.x0, y: bx.y0 }, { x: bx.x1, y: bx.y0 },
+              { x: bx.x1, y: bx.y1 }, { x: bx.x0, y: bx.y1 }];
+    } else {
+      quad = [{ x: 0.05, y: 0.05 }, { x: 0.95, y: 0.05 },
+              { x: 0.95, y: 0.95 }, { x: 0.05, y: 0.95 }];
+    }
+    ce = { item: it, img: loaded.img, url: loaded.url, quad: quad,
+           moved: !!it.quad, drag: -1, dw: 0, dh: 0, dpr: 1 };
+    $('corner').hidden = false;
+    document.body.classList.add('no-scroll');
+    layoutCorner();
+  }).catch(function (err) {
+    hideOverlay();
+    setStatus('مش قادر أفتح الصورة: ' + (err && err.message ? err.message : ''), 'err');
+  });
+}
+
+function layoutCorner() {
+  if (!ce) return;
+  var stage = $('cornerStage');
+  var r = stage.getBoundingClientRect();
+  var iw = ce.img.naturalWidth, ih = ce.img.naturalHeight;
+  var pad = 6;
+  var sc = Math.min((r.width - pad * 2) / iw, (r.height - pad * 2) / ih);
+  var dw = Math.max(60, Math.round(iw * sc)), dh = Math.max(60, Math.round(ih * sc));
+  var dpr = Math.min(2, window.devicePixelRatio || 1);
+  var cc = $('cornerCanvas');
+  cc.style.width = dw + 'px'; cc.style.height = dh + 'px';
+  cc.width = Math.round(dw * dpr); cc.height = Math.round(dh * dpr);
+  ce.dw = dw; ce.dh = dh; ce.dpr = dpr;
+  drawCorner();
+}
+
+function drawCorner() {
+  if (!ce) return;
+  var cc = $('cornerCanvas'), ctx = cc.getContext('2d');
+  var W = cc.width, H = cc.height, d = ce.dpr;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.drawImage(ce.img, 0, 0, W, H);
+
+  var pts = ce.quad.map(function (p) { return { x: p.x * W, y: p.y * H }; });
+
+  /* تعتيم اللي برة الزوايا */
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, W, H);
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (var i = 1; i < 4; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(8,16,15,0.42)';
+  ctx.fill('evenodd');
+  ctx.restore();
+
+  /* حدود الورقة */
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (var j = 1; j < 4; j++) ctx.lineTo(pts[j].x, pts[j].y);
+  ctx.closePath();
+  ctx.lineWidth = 2.5 * d; ctx.strokeStyle = '#19c3b4'; ctx.stroke();
+
+  /* المقابض */
+  for (var k = 0; k < 4; k++) {
+    var p = pts[k];
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 13 * d, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.fill();
+    ctx.lineWidth = 3 * d; ctx.strokeStyle = k === ce.drag ? '#ffd166' : '#0f766e'; ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 4.5 * d, 0, Math.PI * 2);
+    ctx.fillStyle = k === ce.drag ? '#ffd166' : '#0f766e'; ctx.fill();
+  }
+}
+
+function eventPoint(e) {
+  var cc = $('cornerCanvas');
+  var r = cc.getBoundingClientRect();
+  return {
+    x: (e.clientX - r.left) * (cc.width / r.width),
+    y: (e.clientY - r.top) * (cc.height / r.height),
+    cssX: e.clientX - r.left,
+    cssY: e.clientY - r.top
+  };
+}
+
+function nearestHandle(pt) {
+  var cc = $('cornerCanvas');
+  var best = -1, bestD = 1e9, limit = 34 * ce.dpr;
+  for (var i = 0; i < 4; i++) {
+    var x = ce.quad[i].x * cc.width, y = ce.quad[i].y * cc.height;
+    var d = Math.hypot(x - pt.x, y - pt.y);
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  return bestD <= limit ? best : -1;
+}
+
+function updateLoupe(pt) {
+  if (!ce || ce.drag < 0) { $('loupe').hidden = true; return; }
+  var loupe = $('loupe'), lc = $('loupeCanvas');
+  var stage = $('cornerStage');
+  var sr = stage.getBoundingClientRect(), cr = $('cornerCanvas').getBoundingClientRect();
+  var dpr = ce.dpr, box = 150, zoom = 2.6;
+
+  if (lc.width !== Math.round(box * dpr)) {
+    lc.width = Math.round(box * dpr); lc.height = Math.round(box * dpr);
+  }
+  var lctx = lc.getContext('2d');
+  lctx.setTransform(1, 0, 0, 1, 0, 0);
+  lctx.clearRect(0, 0, lc.width, lc.height);
+
+  var iw = ce.img.naturalWidth, ih = ce.img.naturalHeight;
+  var cx = ce.quad[ce.drag].x * iw, cy = ce.quad[ce.drag].y * ih;
+  var sw = (box / zoom) * iw / ce.dw;
+  var sh = (box / zoom) * ih / ce.dh;
+  lctx.imageSmoothingEnabled = false;
+  lctx.drawImage(ce.img, cx - sw / 2, cy - sh / 2, sw, sh, 0, 0, lc.width, lc.height);
+  lctx.strokeStyle = 'rgba(25,195,180,0.9)'; lctx.lineWidth = 1 * dpr;
+  lctx.beginPath();
+  lctx.moveTo(lc.width / 2, 0); lctx.lineTo(lc.width / 2, lc.height);
+  lctx.moveTo(0, lc.height / 2); lctx.lineTo(lc.width, lc.height / 2);
+  lctx.stroke();
+
+  /* مكان العدسة بالنسبة لمنطقة العرض */
+  var fx = cr.left - sr.left + pt.cssX, fy = cr.top - sr.top + pt.cssY;
+  var top = fy - 108;
+  if (top < 80) top = fy + 108;
+  var left = Math.min(sr.width - 80, Math.max(80, fx));
+  loupe.style.left = left + 'px';
+  loupe.style.top = top + 'px';
+  loupe.hidden = false;
+}
+
+function bindCornerEvents() {
+  var cc = $('cornerCanvas');
+  cc.addEventListener('pointerdown', function (e) {
+    if (!ce) return;
+    var pt = eventPoint(e);
+    var h = nearestHandle(pt);
+    if (h < 0) return;
+    e.preventDefault();
+    ce.drag = h;
+    try { cc.setPointerCapture(e.pointerId); } catch (err) {}
+    drawCorner();
+    updateLoupe(pt);
+  });
+  cc.addEventListener('pointermove', function (e) {
+    if (!ce || ce.drag < 0) return;
+    e.preventDefault();
+    var pt = eventPoint(e);
+    var nx = Math.min(1, Math.max(0, pt.x / cc.width));
+    var ny = Math.min(1, Math.max(0, pt.y / cc.height));
+    ce.quad[ce.drag] = { x: nx, y: ny };
+    ce.moved = true;
+    drawCorner();
+    updateLoupe(pt);
+  });
+  function endDrag(e) {
+    if (!ce || ce.drag < 0) return;
+    ce.drag = -1;
+    $('loupe').hidden = true;
+    drawCorner();
+  }
+  cc.addEventListener('pointerup', endDrag);
+  cc.addEventListener('pointercancel', endDrag);
+  cc.addEventListener('pointerleave', function (e) { if (ce && ce.drag >= 0) endDrag(e); });
+
+  $('cornerDone').addEventListener('click', function () { closeCornerEditor(true); });
+  $('cornerCancel').addEventListener('click', function () { closeCornerEditor(false); });
+  $('cornerAuto').addEventListener('click', function () {
+    if (!ce) return;
+    var auto = ce.item.autoQuad || ce.item.startQuad;
+    if (auto) {
+      ce.quad = auto.map(function (p) { return { x: p.x, y: p.y }; });
+      ce.moved = true;   /* رجّعنا للتلقائي صراحةً، فبنحفظه كاختيار */
+    } else {
+      ce.quad = [{ x: 0.05, y: 0.05 }, { x: 0.95, y: 0.05 },
+                 { x: 0.95, y: 0.95 }, { x: 0.05, y: 0.95 }];
+      ce.moved = false;
+    }
+    drawCorner();
+  });
+  window.addEventListener('resize', function () { if (ce) layoutCorner(); });
+}
+
+function closeCornerEditor(apply) {
+  if (!ce) return;
+  var it = ce.item, quad = ce.moved ? ce.quad : null;
+  URL.revokeObjectURL(ce.url);
+  $('corner').hidden = true;
+  $('loupe').hidden = true;
+  document.body.classList.remove('no-scroll');
+  ce = null;
+  if (apply) { it.quad = quad; reprocessItem(it); }
+}
+
+/* نعيد معالجة صورة واحدة بالزوايا اللي اختارها */
+async function reprocessItem(it) {
+  if (!it || !it.srcFile || busy) return;
+  busy = true; updateBuildBtn();
+  showOverlay('بنعيد معالجة الصفحة…');
+  await nextFrame();
+  try {
+    var loaded = await loadImageFromFile(it.srcFile);
+    var res = await processPhoto(loaded.img, it.quad);
+    URL.revokeObjectURL(loaded.url);
+    it.blob = res.blob; it.w = res.w; it.h = res.h;
+    it.thumb = res.thumb; it.note = res.note; it.sizeText = fmtSize(res.blob.size);
+    it.autoQuad = res.autoQuad; it.startQuad = res.startQuad;
+    it.autoBox = res.autoBox; it.q = null;
+  } catch (err) {
+    console.error(err);
+    setStatus('مش قادر أعالج الصورة: ' + (err && err.message ? err.message : ''), 'err');
+  }
+  hideOverlay();
+  busy = false; updateBuildBtn(); render();
+  setStatus('اتظبطت ✓ عدّل أي صفحة تانية أو اضغط "إنشاء ملف PDF".');
+}
+
 /* ---------- التشغيل ---------- */
 function init() {
   $('appName').textContent = CONFIG.appName;
@@ -905,6 +1273,21 @@ function init() {
   $('pickPdf').addEventListener('change', function (e) {
     addFiles(e.target.files); e.target.value = '';
   });
+  $('camera').addEventListener('change', function (e) {
+    addFiles(e.target.files); e.target.value = '';
+  });
+
+  /* اختيار حجم الملف */
+  document.querySelectorAll('.q-btn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.q-btn').forEach(function (x) { x.classList.remove('is-on'); });
+      b.classList.add('is-on');
+      quality = b.dataset.q;
+      schedulePreview();
+    });
+  });
+
+  bindCornerEvents();
   buildBtn.addEventListener('click', buildPdf);
   render();
   if (!PDFLib) {
