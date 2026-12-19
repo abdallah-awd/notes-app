@@ -1086,7 +1086,7 @@ async function buildPdf() {
   busy = false; updateBuildBtn();
 }
 
-function offerDownload(blob, filename) {
+function offerDownload(blob, filename, container) {
   var url = URL.createObjectURL(blob);
   var a = document.createElement('a');
   a.href = url; a.download = filename;
@@ -1094,9 +1094,10 @@ function offerDownload(blob, filename) {
   a.textContent = 'اضغط هنا لو التحميل مش بدأ';
   a.className = 'dl-link';
   a.style.cssText = 'display:block;margin:10px auto 0;text-align:center;color:#0b5c56;font-size:14px;';
-  var old = document.querySelector('.dl-link');
+  var host = container || statusEl.parentNode;
+  var old = host.querySelector('.dl-link');
   if (old) old.remove();
-  statusEl.parentNode.appendChild(a);
+  host.appendChild(a);
   a.click();
   setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
 }
@@ -2078,6 +2079,343 @@ async function addSheetFile(file) {
   return made;
 }
 
+/* =====================================================================
+   9) تلخيص المنهج
+   المستخدم بيرفع PDF أو صور، الصفحة بتبعتهم للـWorker (Cloudflare)،
+   والـWorker بيرجع نص الملخص. بعدين بنرسم الملخص على صفحات A4
+   ونطلّعه PDF بنفس مكتبة الـPDF اللي التطبيق بيستخدمها.
+   مفتاح چيميناي مش هنا — هو متخزّن سر على الـWorker.
+   ===================================================================== */
+var SUM = {
+  /* لينك سيرفر التلخيص (Cloudflare Worker). سيبها فاضية وهو يقول إن الخدمة مش متوصّلة. */
+  endpoint: 'https://notes-summary.abdallahawd4.workers.dev/summarize',
+  maxMB: 12,
+  maxFiles: 20
+};
+
+var sumFiles = [];      /* {file, kind:'pdf'|'image'} */
+var sumLen = 'medium';  /* short | medium | long */
+var sumBusy = false;
+
+function setSumStatus(msg, kind) {
+  var el = $('sumStatus');
+  el.textContent = msg || '';
+  el.className = 'status' + (kind ? ' ' + kind : '');
+}
+
+function renderSum() {
+  var ul = $('sumList');
+  ul.innerHTML = '';
+  ul.hidden = sumFiles.length === 0;
+  sumFiles.forEach(function (f, i) {
+    var li = document.createElement('li');
+    var ic = document.createElement('span');
+    ic.className = 's-ico';
+    ic.textContent = f.kind === 'pdf' ? '📄' : '🖼️';
+    var nm = document.createElement('span');
+    nm.className = 's-name';
+    nm.textContent = f.file.name;
+    var sz = document.createElement('span');
+    sz.className = 's-size';
+    sz.textContent = fmtSize(f.file.size);
+    var x = document.createElement('button');
+    x.type = 'button';
+    x.className = 's-x';
+    x.textContent = '✕';
+    x.setAttribute('aria-label', 'شيل ' + f.file.name);
+    x.addEventListener('click', function () {
+      sumFiles.splice(i, 1);
+      renderSum();
+    });
+    li.appendChild(ic); li.appendChild(nm); li.appendChild(sz); li.appendChild(x);
+    ul.appendChild(li);
+  });
+  var btn = $('sumBtn');
+  btn.disabled = !sumFiles.length || sumBusy;
+  btn.textContent = sumBusy ? 'بنلخّص…' : 'لخّص دلوقتي';
+}
+
+function addSumFiles(fileList) {
+  var files = Array.prototype.slice.call(fileList || []);
+  if (!files.length || sumBusy) return;
+  var total = sumFiles.reduce(function (n, f) { return n + f.file.size; }, 0);
+  var msg = '';
+  files.forEach(function (f) {
+    var isPdf = /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name);
+    var isImg = /^image\//i.test(f.type);
+    if (!isPdf && !isImg) { msg = '"' + f.name + '" مش PDF ولا صورة.'; return; }
+    if (sumFiles.length >= SUM.maxFiles) { msg = 'عدد الملفات وصل الحد (' + SUM.maxFiles + ').'; return; }
+    if (total + f.size > SUM.maxMB * 1048576) { msg = 'الحجم كبر على ' + SUM.maxMB + ' ميجا. شيل ملف أو قسّمه.'; return; }
+    total += f.size;
+    sumFiles.push({ file: f, kind: isPdf ? 'pdf' : 'image' });
+  });
+  renderSum();
+  setSumStatus(msg, msg ? 'err' : '');
+}
+
+function fileToBase64(blob) {
+  return new Promise(function (resolve, reject) {
+    var r = new FileReader();
+    r.onload = function () {
+      var s = String(r.result || '');
+      resolve(s.slice(s.indexOf(',') + 1));
+    };
+    r.onerror = function () { reject(new Error('مش قادر أقرا الملف')); };
+    r.readAsDataURL(blob);
+  });
+}
+
+async function summarizeNow() {
+  if (sumBusy || !sumFiles.length) return;
+  if (!SUM.endpoint) {
+    setSumStatus('خدمة التلخيص لسه مش متوصّلة (لينك السيرفر مش متحطوط).', 'err');
+    return;
+  }
+  sumBusy = true;
+  renderSum();
+  setSumStatus('');
+  var dl = document.querySelector('#sumSection .dl-link');
+  if (dl) dl.remove();
+
+  try {
+    var payload = [];
+    for (var i = 0; i < sumFiles.length; i++) {
+      showOverlay('بنجهّز الملف ' + (i + 1) + ' من ' + sumFiles.length + '…');
+      await nextFrame();
+      var f = sumFiles[i];
+      var blob = f.file, mime = '';
+      if (f.kind === 'image') {
+        blob = await reencode(f.file, 1600, 0.8);
+        mime = 'image/jpeg';
+      } else {
+        if (f.file.size > SUM.maxMB * 1048576) {
+          throw new Error('"' + f.file.name + '" أكبر من ' + SUM.maxMB + ' ميجا — قسّمه لملفين.');
+        }
+        mime = 'application/pdf';
+      }
+      payload.push({ mime: mime, data: await fileToBase64(blob) });
+    }
+
+    showOverlay('بنلخّص… ده بياخد من نص دقيقة لدقيقة.');
+    await nextFrame();
+
+    var res = null;
+    try {
+      res = await fetch(SUM.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ files: payload, length: sumLen })
+      });
+    } catch (e) {
+      throw new Error('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.');
+    }
+
+    var data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+
+    if (!res.ok || !data || data.ok !== true) {
+      var code = (data && data.code) || '';
+      if (code === 'limit' || res.status === 429) {
+        setSumStatus('الحد المجاني للملخصات خلص النهاردة. الملخصات بترجع تاني بكرة — الملفات اللي رفعتها لسه موجودة هنا.', 'err');
+      } else if (code === 'too_big' || res.status === 413) {
+        setSumStatus('الملفات كبيرة على الرفع. قلّل عدد الصور أو قسّم الـPDF.', 'err');
+      } else if (code === 'not_configured') {
+        setSumStatus('خدمة التلخيص مش متظبّطة على السيرفر لسه.', 'err');
+      } else {
+        setSumStatus((data && data.message) || 'حصلت مشكلة في التلخيص. جرّب تاني.', 'err');
+      }
+      hideOverlay();
+      sumBusy = false;
+      renderSum();
+      return;
+    }
+
+    showOverlay('بنعمل ملف الملخص…');
+    await nextFrame();
+    var out = await buildSummaryPdf(data.summary);
+    var name = 'ملخص-' + new Date().toISOString().slice(0, 10) + '.pdf';
+    offerDownload(out.blob, name, $('sumStatus').parentNode);
+    setSumStatus('تم ✓ الملخص جاهز: ' + out.pages + ' صفحة (' + fmtSize(out.blob.size) + ').', 'ok');
+  } catch (err) {
+    console.error(err);
+    setSumStatus((err && err.message) ? err.message : 'حصلت مشكلة. جرّب تاني.', 'err');
+  }
+  hideOverlay();
+  sumBusy = false;
+  renderSum();
+}
+
+/* ---------- رسم الملخص على صفحات A4 ---------- */
+var SUMPDF = {
+  pageW: 1240,      /* A4 بـ150 نقطة/بوصة */
+  pageH: 1754,
+  margin: 96,
+  h1: 40,
+  h2: 31,
+  body: 26,
+  gap: 1.75,
+  foot: 17
+};
+
+function sumFont(size, bold) {
+  return (bold ? '700 ' : '400 ') + size + 'px -apple-system, "SF Arabic", "Noto Sans Arabic", Tahoma, Arial, sans-serif';
+}
+
+/* أرقام عربية-هندية عشان ترقيم القوائم يمشي صح مع اتجاه النص */
+function arDigits(s) {
+  var map = { '0': '٠', '1': '١', '2': '٢', '3': '٣', '4': '٤', '5': '٥', '6': '٦', '7': '٧', '8': '٨', '9': '٩' };
+  return String(s).replace(/[0-9]/g, function (d) { return map[d]; });
+}
+
+/* بنحوّل نص الملخص لبلوكات: عنوان كبير، عنوان فرعي، سطر، أو نقطة */
+function parseSummary(text) {
+  var raw = String(text || '').replace(/\r/g, '').split('\n');
+  var blocks = [];
+  var firstDone = false;   /* أول سطر في الملخص = عنوان كبير */
+
+  function pushText(t) {
+    if (/^[-*•]\s+/.test(t)) {
+      blocks.push({ t: 'li', text: t.replace(/^[-*•]\s+/, '') });
+      return;
+    }
+    if (/^\d+[.)]\s+/.test(t)) {
+      blocks.push({ t: 'li', text: t.replace(/^(\d+)[.)]\s+/, function (m, n) { return arDigits(n) + '. '; }) });
+      return;
+    }
+    /* «عنوان قصير: باقي الكلام» → عنوان وبعده فقرة */
+    var m = t.match(/^([^:：]{1,70}):\s+(.+)$/);
+    if (m && m[1].split(/\s+/).length <= 6) {
+      blocks.push({ t: 'h2', text: m[1] });
+      t = m[2];
+    }
+    var words = t.split(/\s+/).length;
+    if (words <= 8 && t.length <= 70 && !/[.،؛]$/.test(t)) {
+      blocks.push({ t: 'h2', text: t.replace(/:$/, '') });
+    } else {
+      blocks.push({ t: 'p', text: t });
+    }
+  }
+
+  for (var i = 0; i < raw.length; i++) {
+    var line = raw[i].replace(/^\s+|\s+$/g, '');
+    if (!line) { blocks.push({ t: 'gap' }); continue; }
+
+    line = line.replace(/^#{1,6}\s*/, '').replace(/\*\*/g, '').replace(/\s+$/, '');
+    if (!line) continue;
+
+    var isBullet = /^[-*•]\s+/.test(line);
+    var isNumbered = /^\d+[.)]\s+/.test(line);
+
+    if (!firstDone && !isBullet && !isNumbered) {
+      blocks.push({ t: 'h1', text: line.replace(/:$/, '') });
+      firstDone = true;
+      continue;
+    }
+
+    /* قائمة مرقّمة اتكتبت في سطر واحد: «1. … 2. …» → كل واحدة لوحدها */
+    var parts = line.split(/\s+(?=\d+[.)]\s)/);
+    for (var k = 0; k < parts.length; k++) pushText(parts[k].replace(/^\s+|\s+$/g, ''));
+  }
+  return blocks;
+}
+
+function renderSummaryPages(text) {
+  var P = SUMPDF, W = P.pageW, H = P.pageH, M = P.margin;
+  var maxW = W - M * 2;
+  var probe = document.createElement('canvas').getContext('2d');
+  var blocks = parseSummary(text);
+
+  /* نقيس كل بلوك الأول */
+  blocks.forEach(function (b) {
+    if (b.t === 'gap') { b.h = P.body * 0.55; return; }
+    var size = b.t === 'h1' ? P.h1 : b.t === 'h2' ? P.h2 : P.body;
+    var bold = b.t === 'h1' || b.t === 'h2';
+    probe.font = sumFont(size, bold);
+    var prefix = b.t === 'li' ? '•  ' : '';
+    var indent = b.t === 'li' ? 26 : 0;
+    b.size = size;
+    b.bold = bold;
+    b.indent = indent;
+    b.lines = wrapText(probe, prefix + b.text, maxW - indent);
+    b.after = b.t === 'h1' ? size * 0.5 : b.t === 'h2' ? size * 0.55 : size * 0.22;
+    b.h = b.lines.length * size * P.gap + b.after;
+  });
+
+  var pages = [];
+  var canvas = null, ctx = null, y = 0;
+
+  function newPage() {
+    canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, W, H);
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'right';
+    y = M;
+    pages.push(canvas);
+  }
+  newPage();
+
+  var limitY = H - M - P.foot * 2.2;
+
+  blocks.forEach(function (b) {
+    var need = b.h;
+    /* مانسيبش عنوان في آخر صفحة لوحده */
+    if (b.t === 'h1' || b.t === 'h2') need += P.body * P.gap * 2;
+    if (y + need > limitY && y > M) newPage();
+    if (b.t === 'gap') { y += b.h; return; }
+
+    ctx.font = sumFont(b.size, b.bold);
+    ctx.fillStyle = b.t === 'h1' ? '#0b3d38' : b.t === 'h2' ? '#0f766e' : '#111';
+    for (var l = 0; l < b.lines.length; l++) {
+      y += b.size;
+      ctx.fillText(b.lines[l], W - M - b.indent, y);
+      y += b.size * (P.gap - 1);
+    }
+    y += b.after;
+  });
+
+  /* ترقيم الصفحات */
+  pages.forEach(function (cv, i) {
+    var c = cv.getContext('2d');
+    c.direction = 'ltr';
+    c.textAlign = 'center';
+    c.fillStyle = '#8a938f';
+    c.font = sumFont(P.foot, false);
+    c.fillText((i + 1) + ' / ' + pages.length, W / 2, H - M * 0.6);
+  });
+
+  return pages;
+}
+
+async function buildSummaryPdf(text) {
+  var canvases = renderSummaryPages(text);
+  var A4 = [595.28, 841.89];
+  var out = await PDFLib.PDFDocument.create();
+  out.setTitle(CONFIG.appName + ' — ملخص');
+  out.setCreator(CONFIG.appName);
+  out.setProducer(CONFIG.appName);
+
+  for (var i = 0; i < canvases.length; i++) {
+    var blob = await canvasToJpegBlob(canvases[i], 0.84);
+    var bytes = new Uint8Array(await blob.arrayBuffer());
+    var img = await out.embedJpg(bytes);
+    var page = out.addPage(A4);
+    var sc = Math.min(A4[0] / img.width, A4[1] / img.height);
+    page.drawImage(img, {
+      x: (A4[0] - img.width * sc) / 2,
+      y: (A4[1] - img.height * sc) / 2,
+      width: img.width * sc,
+      height: img.height * sc
+    });
+  }
+
+  var outBytes = await out.save();
+  return { blob: new Blob([outBytes], { type: 'application/pdf' }), pages: out.getPageCount() };
+}
+
 /* ---------- التشغيل ---------- */
 function init() {
   $('appName').textContent = CONFIG.appName;
@@ -2104,7 +2442,7 @@ function init() {
   window.addEventListener('resize', function () { if (cam) layoutCam(); });
 
   /* اختيار حجم الملف */
-  document.querySelectorAll('.q-btn').forEach(function (b) {
+  document.querySelectorAll('.q-btn[data-q]').forEach(function (b) {
     b.addEventListener('click', function () {
       document.querySelectorAll('.q-btn').forEach(function (x) { x.classList.remove('is-on'); });
       b.classList.add('is-on');
@@ -2115,6 +2453,29 @@ function init() {
 
   bindCornerEvents();
   buildBtn.addEventListener('click', buildPdf);
+
+  /* تلخيص المنهج */
+  $('pickSumPdf').addEventListener('change', function (e) {
+    addSumFiles(e.target.files);
+    e.target.value = '';
+  });
+  $('pickSumImg').addEventListener('change', function (e) {
+    addSumFiles(e.target.files);
+    e.target.value = '';
+  });
+  document.querySelectorAll('.q-btn[data-len]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.q-btn[data-len]').forEach(function (x) { x.classList.remove('is-on'); });
+      b.classList.add('is-on');
+      sumLen = b.dataset.len;
+      $('sumLenHint').textContent = { short: 'صفحة واحدة', medium: 'صفحتين', long: '٣ صفحات' }[sumLen];
+    });
+  });
+  $('sumBtn').addEventListener('click', summarizeNow);
+  $('toSum').addEventListener('click', function () {
+    $('sumSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  renderSum();
   render();
   if (!PDFLib) {
     setStatus('مكتبة الـPDF مش محمّلة. تأكد إن فولدر vendor موجود جانب الملفات.', 'err');

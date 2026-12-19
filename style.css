@@ -26,6 +26,7 @@ body{
 .topbar{padding:18px 2px 10px;text-align:center}
 .topbar h1{margin:0;font-size:24px;letter-spacing:0}
 .topbar .sub{margin:6px 0 0;color:var(--muted);font-size:14px}
+.jump{margin-top:10px;border:1.5px solid var(--line);background:var(--card);color:var(--brand-dark);font:inherit;font-size:13px;font-weight:600;padding:7px 14px;border-radius:999px;cursor:pointer}
 
 /* ===== اختيار الشكل ===== */
 .modes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0 14px}
@@ -97,6 +98,20 @@ body{
 .big-btn.build:disabled{background:#cfd8d5;border-color:#cfd8d5;color:#fff}
 .status{min-height:22px;margin:10px 2px 0;font-size:14px;color:var(--muted);text-align:center}
 .status.ok{color:var(--brand-dark);font-weight:600}
+
+/* ===== تلخيص المنهج ===== */
+.sum{margin-top:26px;padding-top:22px;border-top:1.5px solid var(--line)}
+.sum-title{margin:0;font-size:19px}
+.sum-sub{margin:6px 0 14px;color:var(--muted);font-size:13px;line-height:1.6}
+.sum-list{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:8px}
+.sum-list[hidden]{display:none}
+.sum-list li{display:flex;align-items:center;gap:10px;border:1.5px solid var(--line);border-radius:var(--radius);background:var(--card);padding:8px 10px;font-size:13px}
+.sum-list .s-ico{font-size:18px;flex:0 0 auto}
+.sum-list .s-name{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sum-list .s-size{color:var(--muted);font-size:12px;flex:0 0 auto}
+.sum-list .s-x{border:1.5px solid var(--line);background:#fff;color:var(--danger);border-radius:8px;width:30px;height:30px;font-size:14px;line-height:1;cursor:pointer;flex:0 0 auto}
+.sum-length{margin:0 0 12px}
+.sum-privacy{margin:10px 2px 0;color:var(--muted);font-size:11.5px;line-height:1.65;text-align:center}
 .status.err{color:var(--danger);font-weight:600}
 
 /* ===== شاشة الانتظار ===== */

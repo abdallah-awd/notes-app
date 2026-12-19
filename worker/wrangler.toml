@@ -1,0 +1,7 @@
+#:schema node_modules/wrangler/config-schema.json
+name = "notes-summary"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# المفتاح بيتحط سر، مش في الملف:
+#   npx wrangler secret put GEMINI_API_KEY

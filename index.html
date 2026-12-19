@@ -13,6 +13,7 @@
 <header class="topbar">
   <h1 id="appName">مذكراتي</h1>
   <p class="sub">صور المحاضرات ← ملف PDF واحد نضيف</p>
+  <button id="toSum" class="jump" type="button">لخّص منهج ↓</button>
 </header>
 
 <main>
@@ -78,6 +79,42 @@
     <button id="buildBtn" class="big-btn build" type="button" disabled>إنشاء ملف PDF</button>
     <p id="status" class="status" role="status" aria-live="polite"></p>
   </section>
+
+  <section class="sum" id="sumSection" aria-label="تلخيص المنهج">
+    <h2 class="sum-title">لخّص المنهج</h2>
+    <p class="sum-sub">ارفع ملف PDF أو صور ورق المنهج، والتطبيق يرجّعلك ملخص جاهز في ملف PDF.</p>
+
+    <div class="add-row">
+      <label class="big-btn" for="pickSumPdf">
+        <span class="ico">📄</span>
+        <span>ملف PDF</span>
+      </label>
+      <input id="pickSumPdf" type="file" accept="application/pdf,.pdf" multiple hidden>
+      <label class="big-btn" for="pickSumImg">
+        <span class="ico">🖼️</span>
+        <span>صور المنهج</span>
+      </label>
+      <input id="pickSumImg" type="file" accept="image/*" multiple hidden>
+    </div>
+
+    <ul id="sumList" class="sum-list" hidden></ul>
+
+    <div class="quality sum-length">
+      <div class="q-head">
+        <span class="q-title">الملخص يطلع قد إيه؟</span>
+        <span id="sumLenHint" class="q-size">صفحتين</span>
+      </div>
+      <div class="q-btns">
+        <button class="q-btn" data-len="short" type="button"><b>صفحة</b><span>سريع</span></button>
+        <button class="q-btn is-on" data-len="medium" type="button"><b>صفحتين</b><span>متوازن</span></button>
+        <button class="q-btn" data-len="long" type="button"><b>٣ صفحات</b><span>تفصيل</span></button>
+      </div>
+    </div>
+
+    <button id="sumBtn" class="big-btn build" type="button" disabled>لخّص دلوقتي</button>
+    <p id="sumStatus" class="status" role="status" aria-live="polite"></p>
+    <p class="sum-privacy">الملفات اللي بترفعها للتلخيص بتتبعت لجوجل عشان تتلخّص. على الحساب المجاني جوجل ممكن تستخدمها في تحسين خدماتها.</p>
+  </section>
 </main>
 
 <div id="overlay" class="overlay" hidden>
@@ -123,7 +160,7 @@
 </div>
 
 <footer class="foot">
-  <span id="footNote">كل حاجة بتتعمل على جهازك. مفيش صور بتطلع على أي سيرفر.</span>
+  <span id="footNote">الملفات بتتعالج على جهازك. التلخيص بس هو اللي بيبعت الملفات للسيرفر.</span>
 </footer>
 
 <script src="vendor/pdf-lib.min.js"></script>
