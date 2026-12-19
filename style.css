@@ -110,6 +110,12 @@ body{
 .sum-list .s-name{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sum-list .s-size{color:var(--muted);font-size:12px;flex:0 0 auto}
 .sum-list .s-x{border:1.5px solid var(--line);background:#fff;color:var(--danger);border-radius:8px;width:30px;height:30px;font-size:14px;line-height:1;cursor:pointer;flex:0 0 auto}
+.sum-focus{margin:0 0 12px;text-align:start}
+.sum-focus label{display:block;margin:0 0 6px;font-size:13px;font-weight:700}
+.sum-focus label span{color:var(--muted);font-weight:400}
+.sum-focus textarea{display:block;width:100%;min-height:82px;box-sizing:border-box;padding:10px 12px;border:1.5px solid var(--line);border-radius:var(--radius);background:var(--card);color:var(--ink);font:inherit;font-size:14px;line-height:1.6;resize:vertical}
+.sum-focus textarea:focus-visible{outline:3px solid rgba(15,118,110,.25);border-color:var(--brand)}
+.sum-focus-hint{margin:5px 2px 0;color:var(--muted);font-size:11.5px;line-height:1.6}
 .sum-length{margin:0 0 12px}
 .sum-privacy{margin:10px 2px 0;color:var(--muted);font-size:11.5px;line-height:1.65;text-align:center}
 .status.err{color:var(--danger);font-weight:600}
