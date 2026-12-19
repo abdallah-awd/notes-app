@@ -17,7 +17,7 @@
 const MODEL = 'gemini-3.5-flash-lite';          // موديل خفيف ورخيص، بيقرا PDF وصور
 const API = 'https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent';
 
-const MAX_TOTAL_BYTES = 12 * 1024 * 1024;       // ١٢ ميجا لكل الطلب (چيميناي بيقبل لحد ٢٠)
+const MAX_TOTAL_BYTES = 25 * 1024 * 1024;       // ٢٥ ميجا للطلب الواحد، والـPDF الكبير بيتقسم في المتصفح
 const MAX_FILES = 20;
 const MAX_FOCUS_CHARS = 500;
 
