@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="مذكراتي">
+<title>مذكراتي — صور المحاضرات إلى PDF</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <h1 id="appName">مذكراتي</h1>
+  <p class="sub">صور المحاضرات ← ملف PDF واحد نضيف</p>
+</header>
+
+<main>
+  <section class="modes" aria-label="شكل الصفحات">
+    <button class="mode-btn is-on" data-mode="clean" type="button">
+      <span class="mode-title">أبيض وأسود نضيف</span>
+      <span class="mode-note">أوضح للقراءة والطباعة</span>
+    </button>
+    <button class="mode-btn" data-mode="color" type="button">
+      <span class="mode-title">ألوان أصلية</span>
+      <span class="mode-note">لو الورق فيه ألوان مهمة</span>
+    </button>
+  </section>
+
+  <section class="add-row">
+    <label class="big-btn primary" for="pickImages">
+      <span class="ico">📷</span>
+      <span>إضافة صور</span>
+    </label>
+    <input id="pickImages" type="file" accept="image/*" multiple hidden>
+    <label class="big-btn" for="pickPdf">
+      <span class="ico">📄</span>
+      <span>إضافة PDF</span>
+    </label>
+    <input id="pickPdf" type="file" accept="application/pdf,.pdf" multiple hidden>
+  </section>
+
+  <div id="listWrap" class="list-wrap is-empty">
+    <p class="empty-msg" id="emptyMsg">مفيش حاجة لسه.<br>ابدأ بإضافة صور المحاضرات.</p>
+    <ul id="list" class="list"></ul>
+  </div>
+
+  <section class="build-row">
+    <button id="buildBtn" class="big-btn build" type="button" disabled>إنشاء ملف PDF</button>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+  </section>
+</main>
+
+<div id="overlay" class="overlay" hidden>
+  <div class="overlay-box">
+    <div class="spinner" aria-hidden="true"></div>
+    <p id="overlayText">بنجهّز الصفحات…</p>
+  </div>
+</div>
+
+<footer class="foot">
+  <span id="footNote">كل حاجة بتتعمل على جهازك. مفيش صور بتطلع على أي سيرفر.</span>
+</footer>
+
+<script src="vendor/pdf-lib.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
