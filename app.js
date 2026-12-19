@@ -94,8 +94,19 @@ async function addFiles(fileList) {
   for (var i = 0; i < files.length; i++) {
     var f = files[i];
     var isPdf = /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name);
+    var isOffice = isPptx(f.name, f.type) || isDocx(f.name, f.type);
     try {
-      if (isPdf) {
+      if (isOffice) {
+        if (typeof JSZip === 'undefined') {
+          throw new Error('مكتبة فك الضغط مش محمّلة');
+        }
+        showOverlay('بنفتح الملف: ' + f.name);
+        await nextFrame();
+        var made = await addOfficeFile(f, function (i, n) {
+          showOverlay('بنقرا الصفحة ' + i + ' من ' + n + '…');
+        });
+        setStatus('اتقرأ "' + f.name + '" — ' + made + ' صفحة.');
+      } else if (isPdf) {
         showOverlay('بنقرا الملف: ' + f.name);
         await nextFrame();
         var buf = await f.arrayBuffer();
@@ -170,7 +181,8 @@ function render() {
     meta.className = 'meta';
     var nm = document.createElement('div');
     nm.className = 'name';
-    nm.textContent = it.kind === 'image' ? ('صفحة ' + (idx + 1)) : it.name;
+    nm.textContent = it.kind === 'doc' ? (it.label || it.name)
+      : (it.kind === 'image' ? ('صفحة ' + (idx + 1)) : it.name);
     meta.appendChild(nm);
     var note = document.createElement('div');
     note.className = 'note' + (it.note && it.note.indexOf('⚠') === 0 ? ' warn' : '');
@@ -182,7 +194,7 @@ function render() {
 
     var acts = document.createElement('div');
     acts.className = 'acts';
-    if (it.kind === 'image') {
+    if (it.kind === 'image' && it.srcFile) {
       var cor = document.createElement('button');
       cor.type = 'button'; cor.className = 'icon-btn corner-btn' + (it.quad ? ' on' : '');
       cor.textContent = '✥';
@@ -956,7 +968,7 @@ async function composePdf(withProgress) {
       await nextFrame();
     }
 
-    if (it.kind === 'image') {
+    if (it.kind === 'image' || it.kind === 'doc') {
       var bytes = new Uint8Array(await (await blobFor(it)).arrayBuffer());
       var jpg = await out.embedJpg(bytes);
       var portrait = jpg.height >= jpg.width;
@@ -1399,6 +1411,401 @@ function closeCamera() {
   if (items.length) setStatus('اتصورت ' + items.length + ' صفحة. كمّل أو ارجع للقائمة.');
 }
 
+/* ---------- 8) ملفات Word و PowerPoint ----------
+   بنفتح الملف كـzip، بنقرا الـXML، وبنطلّع الكلام والصور من كل سلايد
+   أو كل صفحة، وبنحطهم في صفحة نضيفة. الشكل والتصميم الأصلي مش بيتنقلوا:
+   لا ألوان ولا خلفيات ولا ترتيب — كلام وصور بس، بترتيب مقروء. */
+
+var OFFICE = {
+  pageW: 1240,          // عرض صفحة A4 بالبكسل (150 نقطة/بوصة)
+  pageH: 1754,
+  margin: 92,
+  sizes: [62, 52, 44, 37, 31, 26, 22, 19, 16],   // مقاسات الخط من الأكبر للأصغر
+  lineGap: 1.55,
+  imgMaxH: 760
+};
+
+function isPptx(name, type) {
+  return /\.pptx$/i.test(name) || /presentationml\.presentation/i.test(type || '');
+}
+function isDocx(name, type) {
+  return /\.docx$/i.test(name) || /wordprocessingml\.document/i.test(type || '');
+}
+
+/* فك الضغط */
+async function unzipFile(file) {
+  var buf = await file.arrayBuffer();
+  return JSZip.loadAsync(buf);
+}
+
+function zipText(zip, path) {
+  var f = zip.file(path);
+  return f ? f.async('string') : Promise.resolve(null);
+}
+
+/* علاقات الجزء: Id ← المسار */
+function parseRels(xmlText) {
+  var map = {};
+  if (!xmlText) return map;
+  var doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+  var rels = doc.getElementsByTagName('Relationship');
+  for (var i = 0; i < rels.length; i++) {
+    var id = rels[i].getAttribute('Id');
+    var target = rels[i].getAttribute('Target') || '';
+    if (id) map[id] = target;
+  }
+  return map;
+}
+
+/* مسار الصورة جوه الـzip انطلاقًا من مجلد الجزء */
+function resolvePath(baseDir, target) {
+  if (!target) return '';
+  if (target.charAt(0) === '/') return target.slice(1);
+  var parts = (baseDir + '/' + target).split('/');
+  var out = [];
+  for (var i = 0; i < parts.length; i++) {
+    var p = parts[i];
+    if (!p || p === '.') continue;
+    if (p === '..') out.pop(); else out.push(p);
+  }
+  return out.join('/');
+}
+
+function textOf(el, tag) {
+  var nodes = el.getElementsByTagName(tag);
+  var s = '';
+  for (var i = 0; i < nodes.length; i++) s += nodes[i].textContent || '';
+  return s;
+}
+
+function hasArabic(s) {
+  return /[\u0600-\u06FF\u0750-\u077F]/.test(s || '');
+}
+
+/* ---------- قراءة الـPPTX ---------- */
+async function readPptx(zip, onStep) {
+  var presXml = await zipText(zip, 'ppt/presentation.xml');
+  var presRels = parseRels(await zipText(zip, 'ppt/_rels/presentation.xml.rels'));
+  var order = [];
+  if (presXml) {
+    var pd = new DOMParser().parseFromString(presXml, 'application/xml');
+    var ids = pd.getElementsByTagName('p:sldId');
+    for (var i = 0; i < ids.length; i++) {
+      var rid = ids[i].getAttribute('r:id');
+      var t = presRels[rid];
+      if (t) order.push(resolvePath('ppt', t));
+    }
+  }
+  if (!order.length) {
+    order = Object.keys(zip.files).filter(function (n) {
+      return /^ppt\/slides\/slide\d+\.xml$/.test(n);
+    }).sort(function (a, b) {
+      return parseInt(a.match(/(\d+)/)[1], 10) - parseInt(b.match(/(\d+)/)[1], 10);
+    });
+  }
+
+  var pages = [];
+  for (var s = 0; s < order.length; s++) {
+    var path = order[s];
+    if (onStep) onStep(s + 1, order.length);
+    var xml = await zipText(zip, path);
+    if (!xml) continue;
+    var relsPath = path.replace(/slides\/([^/]+)\.xml$/, 'slides/_rels/$1.xml.rels');
+    var rels = parseRels(await zipText(zip, relsPath));
+    var doc = new DOMParser().parseFromString(xml, 'application/xml');
+    var blocks = [];
+    collectPptx(doc.documentElement, blocks, rels);
+    var imgs = await loadBlockImages(zip, blocks, 'ppt');
+    pages.push({ blocks: blocks, images: imgs, label: 'سلايد ' + (s + 1) });
+  }
+  return pages;
+}
+
+function collectPptx(node, blocks, rels) {
+  for (var i = 0; i < node.childNodes.length; i++) {
+    var el = node.childNodes[i];
+    if (el.nodeType !== 1) continue;
+    var n = el.nodeName;
+    if (n === 'p:sp') {
+      var ph = el.getElementsByTagName('p:ph');
+      var isTitle = ph.length && /title/i.test(ph[0].getAttribute('type') || '');
+      var paras = el.getElementsByTagName('a:p');
+      for (var p = 0; p < paras.length; p++) {
+        var t = textOf(paras[p], 'a:t').replace(/\s+/g, ' ').trim();
+        if (!t) continue;
+        var bullet = paras[p].getElementsByTagName('a:buChar').length > 0 ||
+                     paras[p].getElementsByTagName('a:buAutoNum').length > 0;
+        blocks.push({ type: 'p', text: t, title: !!isTitle, bullet: bullet });
+      }
+      continue;
+    }
+    if (n === 'p:pic') {
+      var blip = el.getElementsByTagName('a:blip');
+      if (blip.length) {
+        var rid = blip[0].getAttribute('r:embed');
+        var target = rels[rid];
+        if (target) blocks.push({ type: 'img', path: resolvePath('ppt/slides', target) });
+      }
+      continue;
+    }
+    collectPptx(el, blocks, rels);   /* p:cSld و p:spTree و p:grpSp وأي غلاف */
+  }
+}
+
+/* ---------- قراءة الـDOCX ---------- */
+async function readDocx(zip, onStep) {
+  var xml = await zipText(zip, 'word/document.xml');
+  if (!xml) return [];
+  var rels = parseRels(await zipText(zip, 'word/_rels/document.xml.rels'));
+  var doc = new DOMParser().parseFromString(xml, 'application/xml');
+  var body = doc.getElementsByTagName('w:body')[0] || doc.documentElement;
+  var blocks = [];
+  collectDocx(body, blocks, rels);
+  if (onStep) onStep(1, 1);
+  var imgs = await loadBlockImages(zip, blocks, 'word');
+  return [{ blocks: blocks, images: imgs, label: '' }];
+}
+
+function collectDocx(node, blocks, rels) {
+  for (var i = 0; i < node.childNodes.length; i++) {
+    var el = node.childNodes[i];
+    if (el.nodeType !== 1) continue;
+    var n = el.nodeName;
+    if (n === 'w:p') {
+      var style = el.getElementsByTagName('w:pStyle');
+      var st = style.length ? (style[0].getAttribute('w:val') || '') : '';
+      var heading = /heading|title/i.test(st);
+      var numbered = el.getElementsByTagName('w:numPr').length > 0;
+      var t = textOf(el, 'w:t').replace(/\s+/g, ' ').trim();
+      if (t) blocks.push({ type: 'p', text: t, title: heading, bullet: numbered });
+      var blips = el.getElementsByTagName('a:blip');
+      for (var b = 0; b < blips.length; b++) {
+        var rid = blips[b].getAttribute('r:embed');
+        if (rid && rels[rid]) blocks.push({ type: 'img', path: resolvePath('word', rels[rid]) });
+      }
+      continue;
+    }
+    if (n === 'w:tbl') {
+      var rows = el.getElementsByTagName('w:tr');
+      for (var r = 0; r < rows.length; r++) {
+        var cells = rows[r].getElementsByTagName('w:tc');
+        var parts = [];
+        for (var c = 0; c < cells.length; c++) {
+          var ct = textOf(cells[c], 'w:t').replace(/\s+/g, ' ').trim();
+          if (ct) parts.push(ct);
+        }
+        if (parts.length) blocks.push({ type: 'p', text: parts.join('  —  ') });
+      }
+      continue;
+    }
+    collectDocx(el, blocks, rels);
+  }
+}
+
+/* ---------- تحميل صور البلوكات ---------- */
+async function loadBlockImages(zip, blocks, base) {
+  var cache = {};
+  for (var i = 0; i < blocks.length; i++) {
+    var b = blocks[i];
+    if (b.type !== 'img' || !b.path) continue;
+    if (cache[b.path] !== undefined) { b.img = cache[b.path]; continue; }
+    var f = zip.file(b.path);
+    if (!f) { cache[b.path] = null; b.img = null; continue; }
+    try {
+      var blob = await f.async('blob');
+      var url = URL.createObjectURL(blob);
+      var img = await new Promise(function (res, rej) {
+        var im = new Image();
+        im.onload = function () { res(im); };
+        im.onerror = function () { rej(new Error('image')); };
+        im.src = url;
+      });
+      cache[b.path] = img; b.img = img;
+    } catch (e) {
+      cache[b.path] = null; b.img = null;
+    }
+  }
+  return cache;
+}
+
+/* ---------- رسم صفحة نضيفة ---------- */
+function pageFont(size, bold) {
+  return (bold ? '700 ' : '400 ') + size + 'px -apple-system, "SF Arabic", "Noto Sans Arabic", Tahoma, Arial, sans-serif';
+}
+
+function wrapText(ctx, text, maxW) {
+  var words = text.split(' ');
+  var lines = [], line = '';
+  for (var i = 0; i < words.length; i++) {
+    var test = line ? line + ' ' + words[i] : words[i];
+    if (ctx.measureText(test).width <= maxW || !line) line = test;
+    else { lines.push(line); line = words[i]; }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function blockLines(ctx, b, size, maxW) {
+  if (b.type !== 'p') return [];
+  if (b.lines) return b.lines.slice();
+  var bold = b.title;
+  ctx.font = pageFont(b.title ? Math.round(size * 1.18) : size, bold);
+  var prefix = b.bullet ? '•  ' : '';
+  return wrapText(ctx, prefix + b.text, maxW);
+}
+
+/* ارتفاع البلوكات عند مقاس خط معيّن */
+function measureBlocks(ctx, blocks, size, maxW) {
+  var h = 0;
+  for (var i = 0; i < blocks.length; i++) {
+    var b = blocks[i];
+    if (b.type === 'p') {
+      var fs = b.title ? Math.round(size * 1.18) : size;
+      var lines = blockLines(ctx, b, size, maxW);
+      h += lines.length * fs * OFFICE.lineGap + (b.title ? size * 0.5 : size * 0.32);
+    } else if (b.type === 'img' && b.img) {
+      var m = Math.min(maxW / b.img.width, OFFICE.imgMaxH / b.img.height, 2);
+      h += b.img.height * m + size * 0.8;
+    }
+  }
+  return h;
+}
+
+function drawBlocks(ctx, blocks, size, maxW, W) {
+  var y = OFFICE.margin;
+  for (var i = 0; i < blocks.length; i++) {
+    var b = blocks[i];
+    if (b.type === 'p') {
+      var fs = b.title ? Math.round(size * 1.18) : size;
+      ctx.font = pageFont(fs, b.title);
+      var rtl = hasArabic(b.text);
+      ctx.direction = rtl ? 'rtl' : 'ltr';
+      ctx.textAlign = rtl ? 'right' : 'left';
+      ctx.fillStyle = '#111';
+      var lines = blockLines(ctx, b, size, maxW);
+      for (var l = 0; l < lines.length; l++) {
+        y += fs;
+        ctx.fillText(lines[l], rtl ? W - OFFICE.margin : OFFICE.margin, y);
+        y += fs * (OFFICE.lineGap - 1);
+      }
+      y += b.title ? size * 0.5 : size * 0.32;
+    } else if (b.type === 'img' && b.img) {
+      var m = Math.min(maxW / b.img.width, OFFICE.imgMaxH / b.img.height, 2);
+      var w = b.img.width * m, h = b.img.height * m;
+      ctx.drawImage(b.img, (W - w) / 2, y, w, h);
+      y += h + size * 0.8;
+    }
+  }
+  return y;
+}
+
+/* بترجّع canvas لكل صفحة (السلايد اللي محتواه كبير بيتقسم على صفحتين) */
+function renderOfficePages(pageData) {
+  var W = OFFICE.pageW, H = OFFICE.pageH, M = OFFICE.margin;
+  var maxW = W - M * 2;
+  var probe = document.createElement('canvas').getContext('2d');
+  var out = [];
+
+  /* بنختار أكبر مقاس خط بيخلي المحتوى يدخل في صفحة واحدة */
+  var size = OFFICE.sizes[OFFICE.sizes.length - 1];
+  for (var i = 0; i < OFFICE.sizes.length; i++) {
+    var s = OFFICE.sizes[i];
+    if (measureBlocks(probe, pageData.blocks, s, maxW) <= H - M * 2) { size = s; break; }
+  }
+
+  /* فقرة أطول من صفحة كاملة بتتقسم سطور على صفحات، عشان مفيش كلام يضيع */
+  var parts = [];
+  for (var q = 0; q < pageData.blocks.length; q++) {
+    var pb = pageData.blocks[q];
+    if (pb.type !== 'p') { parts.push(pb); continue; }
+    var pfs = pb.title ? Math.round(size * 1.18) : size;
+    var pl = blockLines(probe, pb, size, maxW);
+    var per = Math.max(1, Math.floor(((H - M * 2) - size * 0.32) / (pfs * OFFICE.lineGap)));
+    if (pl.length <= per) { parts.push(pb); continue; }
+    for (var st = 0; st < pl.length; st += per) {
+      parts.push({
+        type: 'p',
+        text: pl.slice(st, st + per).join(' '),
+        lines: pl.slice(st, st + per),
+        title: st === 0 ? pb.title : false,
+        bullet: st === 0 ? pb.bullet : false,
+        cont: st > 0
+      });
+    }
+  }
+
+  var remaining = parts;
+  var guard = 0;
+  while (remaining.length && guard++ < 40) {
+    var canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    var ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+
+    /* قد إيه بيدخل في الصفحة دي؟ */
+    var used = [], h = 0;
+    for (var b = 0; b < remaining.length; b++) {
+      var blk = remaining[b];
+      var bh = 0;
+      if (blk.type === 'p') {
+        var fs = blk.title ? Math.round(size * 1.18) : size;
+        bh = blockLines(ctx, blk, size, maxW).length * fs * OFFICE.lineGap + size * 0.32;
+      } else if (blk.type === 'img' && blk.img) {
+        var m = Math.min(maxW / blk.img.width, OFFICE.imgMaxH / blk.img.height, 2);
+        bh = blk.img.height * m + size * 0.8;
+      }
+      if (h + bh > H - M * 2 && used.length) break;
+      used.push(blk); h += bh;
+    }
+    drawBlocks(ctx, used, size, maxW, W);
+    out.push(canvas);
+    remaining = remaining.slice(used.length);
+  }
+  if (!out.length) {
+    var blank = document.createElement('canvas');
+    blank.width = W; blank.height = H;
+    var bc = blank.getContext('2d');
+    bc.fillStyle = '#fff'; bc.fillRect(0, 0, W, H);
+    out.push(blank);
+  }
+  return out;
+}
+
+/* ---------- تحويل ملف Office لصفحات جاهزة في القائمة ---------- */
+async function addOfficeFile(file, onStep) {
+  var zip = await unzipFile(file);
+  var pages;
+  if (isPptx(file.name, file.type)) {
+    pages = await readPptx(zip, function (i, n) {
+      showOverlay('بنقرا السلايد ' + i + ' من ' + n + '…');
+    });
+  } else {
+    pages = await readDocx(zip, onStep);
+  }
+
+  var made = 0;
+  for (var i = 0; i < pages.length; i++) {
+    showOverlay('بنجهّز الصفحة ' + (i + 1) + ' من ' + pages.length + '…');
+    await nextFrame();
+    var canvases = renderOfficePages(pages[i]);
+    for (var c = 0; c < canvases.length; c++) {
+      var cv = canvases[c];
+      var blob = await canvasToJpegBlob(cv, CONFIG.jpegQuality);
+      var label = pages[i].label || ('صفحة ' + (i + 1));
+      if (canvases.length > 1) label += ' (' + (c + 1) + ' من ' + canvases.length + ')';
+      items.push({
+        id: 'i' + (seq++), kind: 'doc', name: file.name, label: label,
+        blob: blob, w: cv.width, h: cv.height, thumb: makeThumb(cv, 160),
+        note: file.name.replace(/\.(pptx|docx)$/i, '') + ' · ' + fmtSize(blob.size),
+        sizeText: fmtSize(blob.size), q: null
+      });
+      made++;
+    }
+    render();
+  }
+  return made;
+}
+
 /* ---------- التشغيل ---------- */
 function init() {
   $('appName').textContent = CONFIG.appName;
@@ -1413,6 +1820,9 @@ function init() {
     addFiles(e.target.files); e.target.value = '';
   });
   $('camera').addEventListener('change', function (e) {
+    addFiles(e.target.files); e.target.value = '';
+  });
+  $('pickDoc').addEventListener('change', function (e) {
     addFiles(e.target.files); e.target.value = '';
   });
   $('camBtn').addEventListener('click', openCamera);

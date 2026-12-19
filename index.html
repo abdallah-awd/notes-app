@@ -48,6 +48,15 @@
     <input id="pickPdf" type="file" accept="application/pdf,.pdf" multiple hidden>
   </section>
 
+  <section class="add-row">
+    <label class="big-btn" for="pickDoc">
+      <span class="ico">📊</span>
+      <span>PowerPoint / Word</span>
+    </label>
+    <input id="pickDoc" type="file" multiple hidden
+      accept=".pptx,.docx,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+  </section>
+
   <div id="listWrap" class="list-wrap is-empty">
     <p class="empty-msg" id="emptyMsg">مفيش حاجة لسه.<br>صوّر الورقة أو ضيف صور من المعرض.</p>
     <ul id="list" class="list"></ul>
@@ -118,6 +127,7 @@
 </footer>
 
 <script src="vendor/pdf-lib.min.js"></script>
+<script src="vendor/jszip.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
