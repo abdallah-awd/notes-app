@@ -95,8 +95,14 @@ async function addFiles(fileList) {
     var f = files[i];
     var isPdf = /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name);
     var isOffice = isPptx(f.name, f.type) || isDocx(f.name, f.type);
+    var isSheet = isXlsx(f.name);
     try {
-      if (isOffice) {
+      if (isSheet) {
+        showOverlay('بنفتح الملف: ' + f.name);
+        await nextFrame();
+        var madeS = await addSheetFile(f);
+        setStatus('اتقرأ "' + f.name + '" — ' + madeS + ' صفحة.');
+      } else if (isOffice) {
         if (typeof JSZip === 'undefined') {
           throw new Error('مكتبة فك الضغط مش محمّلة');
         }
@@ -1797,6 +1803,272 @@ async function addOfficeFile(file, onStep) {
         id: 'i' + (seq++), kind: 'doc', name: file.name, label: label,
         blob: blob, w: cv.width, h: cv.height, thumb: makeThumb(cv, 160),
         note: file.name.replace(/\.(pptx|docx)$/i, '') + ' · ' + fmtSize(blob.size),
+        sizeText: fmtSize(blob.size), q: null
+      });
+      made++;
+    }
+    render();
+  }
+  return made;
+}
+
+/* =====================================================================
+   9) ملفات Excel (xlsx / xls) — صفحة لكل شيت، والجدول بيتقسم بأمانة
+   ===================================================================== */
+var SHEET = {
+  pageW: 1240,          // عرض صفحة A4 بالبكسل
+  pageH: 1754,
+  margin: 92,
+  sizes: [34, 30, 26, 23, 20, 18],  // مقاسات خط الجدول من الأكبر للأصغر
+  pad: 9,               // حشو جوه الخلية
+  minCh: 3,             // أقل عرض عمود (حروف)
+  maxCh: 34,            // أقصى عرض عمود (حروف)
+  lineGap: 1.45,
+  maxLines: 4,          // أقصى عدد سطور جوه الخلية
+  maxColBlocks: 3,      // أقصى عدد مجموعات أعمدة للشيت الواحد
+  minRows: 10           // أقل عدد صفوف مقبول في الصفحة
+};
+
+function isXlsx(name) {
+  return /\.(xlsx|xls|xlsm|xlsb)$/i.test(name || '');
+}
+
+function colName(n) {           // 0 -> A ، 25 -> Z ، 26 -> AA
+  var s = '';
+  n = n + 1;
+  while (n > 0) {
+    var r = (n - 1) % 26;
+    s = String.fromCharCode(65 + r) + s;
+    n = Math.floor((n - 1) / 26);
+  }
+  return s;
+}
+
+/* بنقرا الملف ونرجّع شيت لكل ورقة: الاسم + جدول نصّي */
+async function readSheets(file) {
+  if (typeof XLSX === 'undefined') throw new Error('مكتبة Excel مش محمّلة');
+  var buf = new Uint8Array(await file.arrayBuffer());
+  var wb = XLSX.read(buf, { type: 'array', cellDates: true, cellText: true, cellFormula: false, cellStyles: false });
+  var out = [];
+  for (var i = 0; i < wb.SheetNames.length; i++) {
+    var nm = wb.SheetNames[i];
+    var meta = wb.Workbook && wb.Workbook.Sheets && wb.Workbook.Sheets[i];
+    if (meta && meta.Hidden) continue;      // الورق المخفي مش بنطلّعه
+    var ws = wb.Sheets[nm];
+    if (!ws) continue;
+    var raw = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: false });
+    var nCols = 0, rows = [];
+    for (var r = 0; r < raw.length; r++) {
+      var row = raw[r] || [], last = -1;
+      for (var c = 0; c < row.length; c++) {
+        if (String(row[c] == null ? '' : row[c]).trim() !== '') last = c;
+      }
+      if (last < 0) continue;                       // صف فاضي
+      var keep = row.slice(0, last + 1);
+      rows.push(keep);
+      if (last + 1 > nCols) nCols = last + 1;
+    }
+    if (!rows.length) continue;                     // ورقة فاضية
+    for (var k = 0; k < rows.length; k++) {
+      while (rows[k].length < nCols) rows[k].push('');
+    }
+    out.push({ name: nm, grid: rows });
+  }
+  return out;
+}
+
+function sheetColPx(grid, size) {
+  var nCols = grid[0].length, px = [];
+  for (var c = 0; c < nCols; c++) {
+    var mx = SHEET.minCh;
+    for (var r = 0; r < grid.length && r < 500; r++) {
+      var t = String(grid[r][c] == null ? '' : grid[r][c]);
+      if (t.length > mx) mx = t.length;
+    }
+    mx = Math.min(mx, SHEET.maxCh);
+    px.push(Math.max(size * 2.2, mx * size * 0.56 + SHEET.pad * 2));
+  }
+  return px;
+}
+
+/* بنقسّم الأعمدة لمجموعات، كل مجموعة تدخل في عرض الصفحة — عشان مفيش عمود يضيع.
+   ولو الزيادة بسيطة بنضغط الأعمدة شوية بدل ما نعمل صفحة زيادة لعمود واحد. */
+function sheetBlocks(px, maxW) {
+  var total = 0, i;
+  for (i = 0; i < px.length; i++) total += Math.min(px[i], maxW);
+  if (total <= maxW) {
+    var all = [];
+    for (i = 0; i < px.length; i++) all.push(i);
+    return [all];
+  }
+  if (total <= maxW * 1.15) {          // زيادة صغيرة: نضغط بدل ما نقسم
+    var f = maxW / total;
+    for (i = 0; i < px.length; i++) px[i] = px[i] * f;
+    var one = [];
+    for (i = 0; i < px.length; i++) one.push(i);
+    return [one];
+  }
+  var n = Math.ceil(total / maxW);
+  var target = total / n;              // بنوزّع بالتساوي عشان مفيش مجموعة صغيرة في الآخر
+  var blocks = [], cur = [], sum = 0;
+  for (i = 0; i < px.length; i++) {
+    var w = Math.min(px[i], maxW);
+    if (cur.length && (sum + w > maxW || sum >= target)) { blocks.push(cur); cur = []; sum = 0; }
+    cur.push(i); sum += w;
+  }
+  if (cur.length) blocks.push(cur);
+  return blocks;
+}
+
+function sheetRowHeight(ctx, row, cols, px, size, bold) {
+  var lines = 1;
+  ctx.font = pageFont(size, !!bold);
+  for (var i = 0; i < cols.length; i++) {
+    var txt = String(row[cols[i]] == null ? '' : row[cols[i]]);
+    if (!txt) continue;
+    var n = wrapText(ctx, txt, Math.max(size * 1.6, px[cols[i]] - SHEET.pad * 2)).length;
+    if (n > lines) lines = n;
+  }
+  if (lines > SHEET.maxLines) lines = SHEET.maxLines;
+  return lines * size * SHEET.lineGap + SHEET.pad * 2;
+}
+
+function drawSheetRow(ctx, row, cols, px, size, x, y, head) {
+  var h = sheetRowHeight(ctx, row, cols, px, size, head);
+  var cx = x;
+  for (var i = 0; i < cols.length; i++) {
+    var c = cols[i], w = px[c];
+    if (head) { ctx.fillStyle = '#eef2f1'; ctx.fillRect(cx, y, w, h); }
+    ctx.strokeStyle = '#c3cdca';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cx + 0.5, y + 0.5, w - 1, h - 1);
+    var txt = String(row[c] == null ? '' : row[c]);
+    if (txt) {
+      var rtl = hasArabic(txt);
+      ctx.font = pageFont(size, !!head);
+      ctx.fillStyle = '#111';
+      ctx.direction = rtl ? 'rtl' : 'ltr';
+      ctx.textAlign = rtl ? 'right' : 'left';
+      var lines = wrapText(ctx, txt, Math.max(size * 1.6, w - SHEET.pad * 2));
+      if (lines.length > SHEET.maxLines) {
+        lines = lines.slice(0, SHEET.maxLines);
+        lines[SHEET.maxLines - 1] = lines[SHEET.maxLines - 1] + '…';
+      }
+      var ty = y + SHEET.pad + size;
+      for (var l = 0; l < lines.length; l++) {
+        ctx.fillText(lines[l], rtl ? cx + w - SHEET.pad : cx + SHEET.pad, ty);
+        ty += size * SHEET.lineGap;
+      }
+    }
+    cx += w;
+  }
+  return h;
+}
+
+function drawSheetPage(ctx, sheet, ch, cols, from, to, pageNo, total) {
+  var size = ch.size, M = SHEET.margin, W = SHEET.pageW;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, W, SHEET.pageH);
+
+  /* اسم الشيت */
+  var rtlTitle = hasArabic(sheet.name);
+  ctx.direction = rtlTitle ? 'rtl' : 'ltr';
+  ctx.textAlign = rtlTitle ? 'right' : 'left';
+  var x0 = rtlTitle ? W - M : M;
+  var y = M;
+  ctx.font = pageFont(Math.round(size * 1.35), true);
+  ctx.fillStyle = '#111';
+  ctx.fillText(sheet.name, x0, y + size * 1.35);
+  y += size * 1.35 + size * 0.5;
+
+  /* سطر الأعمدة ورقم الصفحة */
+  var first = colName(cols[0]), last = colName(cols[cols.length - 1]);
+  var sub = 'الأعمدة ' + first + '–' + last;
+  if (total > 1) sub += ' · صفحة ' + pageNo + ' من ' + total;
+  ctx.font = pageFont(Math.round(size * 0.82), false);
+  ctx.fillStyle = '#5b6663';
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'right';
+  ctx.fillText(sub, W - M, y + size * 0.82);
+  y += size * 0.82 + size * 0.75;
+
+  /* رأس الجدول بيتكرر في كل صفحة */
+  var tw = 0;
+  for (var i = 0; i < cols.length; i++) tw += Math.min(ch.px[cols[i]], W - 2 * M);
+  /* لو الجدول أضيق من الصفحة بكتير، بنفرد الأعمدة على العرض — أسهل في القراءة */
+  if (ch.blocks.length === 1 && tw < W - 2 * M) {
+    var f = Math.min(2.4, (W - 2 * M - 1) / tw);
+    var stretched = [], tot = 0;
+    for (var j = 0; j < ch.px.length; j++) { stretched.push(ch.px[j] * f); tot += ch.px[j] * f; }
+    if (tot <= W - 2 * M + 1) { ch = { size: ch.size, px: stretched, blocks: ch.blocks, per: ch.per, rowBlocks: ch.rowBlocks, pages: ch.pages }; tw = tot; }
+  }
+  var x = rtlTitle ? W - M - tw : M;
+  if (x < M) x = M;
+  y += drawSheetRow(ctx, sheet.grid[0], cols, ch.px, size, x, y, true);
+  for (var r = from; r < to; r++) {
+    y += drawSheetRow(ctx, sheet.grid[r], cols, ch.px, size, x, y, false);
+  }
+}
+
+function renderSheetPages(sheet) {
+  var grid = sheet.grid, nRows = grid.length;
+  var maxW = SHEET.pageW - SHEET.margin * 2;
+  var probe = document.createElement('canvas').getContext('2d');
+  var ch = null;
+
+  for (var si = 0; si < SHEET.sizes.length; si++) {
+    var size = SHEET.sizes[si];
+    var px = sheetColPx(grid, size);
+    var blocks = sheetBlocks(px, maxW);
+    var titleH = size * 1.35 + size * 0.5 + size * 0.82 + size * 0.75;
+    var headH = sheetRowHeight(probe, grid[0], blocks[0], px, size, true);
+    var avail = SHEET.pageH - SHEET.margin * 2 - titleH - headH;
+    var h = 0, per = 0;
+    for (var r = 1; r < nRows; r++) {
+      var rh = sheetRowHeight(probe, grid[r], blocks[0], px, size, false);
+      if (h + rh > avail) break;
+      h += rh; per++;
+    }
+    if (per < 1) per = 1;
+    var rowBlocks = Math.max(1, Math.ceil((nRows - 1) / per));
+    ch = { size: size, px: px, blocks: blocks, per: per, rowBlocks: rowBlocks, pages: blocks.length * rowBlocks };
+    if (blocks.length <= SHEET.maxColBlocks && per >= SHEET.minRows) break;
+  }
+
+  var out = [];
+  var total = ch.pages;
+  for (var bi = 0; bi < ch.blocks.length; bi++) {
+    var cols = ch.blocks[bi];
+    for (var rb = 0; rb < ch.rowBlocks; rb++) {
+      var from = 1 + rb * ch.per;
+      var to = Math.min(nRows, from + ch.per);
+      if (from >= nRows && rb > 0) continue;
+      var cv = document.createElement('canvas');
+      cv.width = SHEET.pageW;
+      cv.height = SHEET.pageH;
+      drawSheetPage(cv.getContext('2d'), sheet, ch, cols, from, to, out.length + 1, total);
+      out.push(cv);
+    }
+  }
+  return out;
+}
+
+async function addSheetFile(file) {
+  var sheets = await readSheets(file);
+  if (!sheets.length) throw new Error('الملف مفيهوش بيانات');
+  var made = 0;
+  for (var i = 0; i < sheets.length; i++) {
+    showOverlay('بنجهّز "' + sheets[i].name + '" (' + (i + 1) + ' من ' + sheets.length + ')…');
+    await nextFrame();
+    var canvases = renderSheetPages(sheets[i]);
+    for (var c = 0; c < canvases.length; c++) {
+      var cv = canvases[c];
+      var blob = await canvasToJpegBlob(cv, CONFIG.jpegQuality);
+      var label = sheets[i].name + (canvases.length > 1 ? ' · ' + (c + 1) + '/' + canvases.length : '');
+      items.push({
+        id: 'i' + (seq++), kind: 'doc', name: file.name, label: label,
+        blob: blob, w: cv.width, h: cv.height, thumb: makeThumb(cv, 160),
+        note: file.name.replace(/\.(xlsx|xls|xlsm|xlsb)$/i, '') + ' · ' + fmtSize(blob.size),
         sizeText: fmtSize(blob.size), q: null
       });
       made++;

@@ -51,10 +51,10 @@
   <section class="add-row">
     <label class="big-btn" for="pickDoc">
       <span class="ico">📊</span>
-      <span>PowerPoint / Word</span>
+      <span>PowerPoint / Word / Excel</span>
     </label>
     <input id="pickDoc" type="file" multiple hidden
-      accept=".pptx,.docx,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+      accept=".pptx,.docx,.xlsx,.xls,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel">
   </section>
 
   <div id="listWrap" class="list-wrap is-empty">
@@ -128,6 +128,7 @@
 
 <script src="vendor/pdf-lib.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
+<script src="vendor/xlsx.full.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
