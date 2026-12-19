@@ -28,10 +28,10 @@
   </section>
 
   <section class="add-row one">
-    <label class="big-btn primary" for="camera">
+    <button id="camBtn" class="big-btn primary" type="button">
       <span class="ico">📷</span>
       <span>صوّر الورقة</span>
-    </label>
+    </button>
     <input id="camera" type="file" accept="image/*" capture="environment" hidden>
   </section>
 
@@ -76,6 +76,22 @@
     <div class="spinner" aria-hidden="true"></div>
     <p id="overlayText">بنجهّز الصفحات…</p>
   </div>
+</div>
+
+<div id="cam" class="cam" hidden>
+  <video id="camVideo" playsinline autoplay muted></video>
+  <div class="cam-shade"><div id="camFrame" class="cam-frame"></div></div>
+  <div class="cam-top">
+    <button id="camClose" class="cam-x" type="button" aria-label="اقفل الكاميرا">✕</button>
+    <span id="camCount" class="cam-count"></span>
+  </div>
+  <p class="cam-hint">خلّي الورقة كلها جوه الإطار — الحواف الأربعة لازم تبان</p>
+  <div class="cam-bottom">
+    <button id="camNative" class="cam-alt" type="button">دقة أعلى</button>
+    <button id="camShoot" class="cam-shoot" type="button" aria-label="صوّر"></button>
+    <label class="cam-alt" for="pickImages">من المعرض</label>
+  </div>
+  <div id="camFlash" class="cam-flash"></div>
 </div>
 
 <div id="corner" class="corner" hidden>

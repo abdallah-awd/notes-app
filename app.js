@@ -395,10 +395,28 @@ function analyzePage(srcCanvas) {
            minSide(quad) > 0.18 * Math.max(aw, ah) && inside && dev < 30;
   /* التصحيح بالمنظور بيتم بس لو الزوايا الأربع باينة جوه الصورة،
      وإلا بنقص مستطيل ونسوّي الميل بس */
+  /* هل الورقة لامسة حدود الصورة؟ لو لامسة، معناها مقطوعة من الفريم،
+     ومفيش أي طريقة نعرف شكلها برة الصورة. */
+  var touch = { l: false, r: false, t: false, b: false };
+  for (var mt = 0; mt < bestMask.length; mt++) {
+    var mxp = bestMask[mt] % aw, myp = (bestMask[mt] - mxp) / aw;
+    if (mxp <= 1) touch.l = true;
+    if (mxp >= aw - 2) touch.r = true;
+    if (myp <= 1) touch.t = true;
+    if (myp >= ah - 2) touch.b = true;
+  }
+  var anyTouch = touch.l || touch.r || touch.t || touch.b;
+
+  /* لو الورقة كلها جوه الصورة بس الزوايا مش واضحة، بنلاقي أقل مستطيل
+     بيلفّ حوالين الورقة ونقصّه ونعدّل ميله — أحسن بكتير من قص الصندوق */
+  var rect = null;
+  if (!anyTouch && !ok) rect = fitRotatedRect(bestMask, aw, ah);
+
   /* rawQuad = أحسن تقدير للزوايا حتى لو اترفض؛ محرّر الزوايا بيبدأ منه
      عشان المستخدم يلاقي المقابض قريبة من الورقة على طول */
   var rawOk = ratio > 0.2 && ratio < 0.995 && isConvex(quad) && minSide(quad) > 0.12 * Math.max(aw, ah);
-  return { quad: ok ? quad : null, rawQuad: rawOk ? quad : null,
+  return { quad: ok ? quad : null, rawQuad: rawOk ? quad : null, rect: rect,
+           touch: touch, anyTouch: anyTouch,
            box: bestBox, aw: aw, ah: ah, ok: ok, ratio: ratio, dev: dev, inside: inside };
 }
 
@@ -460,6 +478,43 @@ function minSide(q) {
     m = Math.min(m, Math.hypot(b.x - a.x, b.y - a.y));
   }
   return m;
+}
+
+/* أقل مستطيل بيلفّ حوالين كتلة الورق: بنجرّب زوايا صغيرة ونختار أصغر مساحة.
+   بيرجّع الزوايا في نفس مقاس التحليل (aw×ah). */
+function fitRotatedRect(mask, aw, ah) {
+  var step = Math.max(1, Math.floor(mask.length / 2500));
+  var pts = [];
+  for (var i = 0; i < mask.length; i += step) {
+    var x = mask[i] % aw, y = (mask[i] - x) / aw;
+    pts.push([x, y]);
+  }
+  if (pts.length < 20) return null;
+  var best = null, a, rad, c, sn, k, minX, maxX, minY, maxY, rx, ry;
+  for (a = -20; a <= 20.001; a += 0.5) {
+    rad = a * Math.PI / 180; c = Math.cos(rad); sn = Math.sin(rad);
+    minX = 1e9; maxX = -1e9; minY = 1e9; maxY = -1e9;
+    for (k = 0; k < pts.length; k++) {
+      rx = pts[k][0] * c - pts[k][1] * sn;
+      ry = pts[k][0] * sn + pts[k][1] * c;
+      if (rx < minX) minX = rx; if (rx > maxX) maxX = rx;
+      if (ry < minY) minY = ry; if (ry > maxY) maxY = ry;
+    }
+    var area = (maxX - minX) * (maxY - minY);
+    if (!best || area < best.area) {
+      best = { angle: a, area: area, minX: minX, maxX: maxX, minY: minY, maxY: maxY };
+    }
+  }
+  var w = best.maxX - best.minX, h = best.maxY - best.minY;
+  var frac = best.area / (aw * ah);
+  var asp = w / Math.max(1, h);
+  if (frac < 0.2 || frac > 0.995 || asp < 0.3 || asp > 3.2) return null;
+  var r2 = -best.angle * Math.PI / 180, c2 = Math.cos(r2), s2 = Math.sin(r2);
+  var corners = [[best.minX, best.minY], [best.maxX, best.minY],
+                 [best.maxX, best.maxY], [best.minX, best.maxY]].map(function (q) {
+    return { x: q[0] * c2 - q[1] * s2, y: q[0] * s2 + q[1] * c2 };
+  });
+  return { angle: best.angle, frac: frac, quad: corners, w: w, h: h };
 }
 
 /* حل معادلة 8 مجاهيل بطريقة جاوس */
@@ -856,6 +911,13 @@ async function processPhoto(imgEl, manualQuad) {
     var scale = w / an.aw;
     work = warpToRect(src, an.quad, scale, maxPx);
     note = 'مستقيمة ومقصوصة — تصحيح منظور';
+  } else if (an.rect) {
+    /* الورقة كلها جوه الصورة والزوايا مش واضحة: بنقص المستطيل المايل
+       ونمدّده، فالنتيجة مستقيمة ونضيفة زي السكانر */
+    var rs = w / an.aw;
+    var rq = an.rect.quad.map(function (p) { return { x: p.x * rs, y: p.y * rs }; });
+    work = warpToRect(src, rq, 1, maxPx);
+    note = 'مستقيمة ومقصوصة — قص المنطقة المضيئة';
   } else {
     var box = an.box || { x0: 0, y0: 0, x1: an.aw - 1, y1: an.ah - 1 };
     var boxArea = (box.x1 - box.x0) * (box.y1 - box.y0) / (an.aw * an.ah);
@@ -1260,6 +1322,83 @@ async function reprocessItem(it) {
   setStatus('اتظبطت ✓ عدّل أي صفحة تانية أو اضغط "إنشاء ملف PDF".');
 }
 
+
+/* ---------- 7) الكاميرا جوه التطبيق ----------
+   كاميرا مباشرة مع إطار على شكل صفحة A4. الإطار بيورّي المستخدم
+   إن الورقة كلها جواه، وده اللي بيخلّي القص التلقائي يشتغل بعدها. */
+var cam = null;   /* {stream, shots} */
+
+function openCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    $('camera').click();   /* مفيش دعم: كاميرا النظام */
+    return;
+  }
+  setStatus('');
+  navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: {
+      facingMode: { ideal: 'environment' },
+      width: { ideal: 4096 }, height: { ideal: 3072 }
+    }
+  }).then(function (stream) {
+    cam = { stream: stream, shots: 0 };
+    var v = $('camVideo');
+    v.srcObject = stream;
+    var p = v.play();
+    if (p && p.catch) p.catch(function () {});
+    /* بنطلب أعلى دقة المتصفح يقدر يدّيها */
+    var track = stream.getVideoTracks()[0];
+    if (track && track.applyConstraints) {
+      track.applyConstraints({ width: { ideal: 4096 }, height: { ideal: 3072 } }).catch(function () {});
+    }
+    $('cam').hidden = false;
+    $('camCount').textContent = '';
+    document.body.classList.add('no-scroll');
+    layoutCam();
+  }).catch(function () {
+    $('camera').click();   /* صلاحية مرفوضة أو مش مدعوم: كاميرا النظام */
+  });
+}
+
+function layoutCam() {
+  if (!cam) return;
+  var f = $('camFrame');
+  var maxW = Math.min(window.innerWidth * 0.78, 520);
+  var maxH = window.innerHeight - 250;
+  var w = maxW, h = w * 1.414;
+  if (h > maxH) { h = maxH; w = h / 1.414; }
+  f.style.width = Math.round(w) + 'px';
+  f.style.height = Math.round(h) + 'px';
+}
+
+function shootPhoto() {
+  if (!cam) return;
+  var v = $('camVideo');
+  if (!v.videoWidth) { setStatus('الكاميرا لسه بتفتح…'); return; }
+  var c = document.createElement('canvas');
+  c.width = v.videoWidth; c.height = v.videoHeight;
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  var flash = $('camFlash');
+  flash.classList.add('on');
+  setTimeout(function () { flash.classList.remove('on'); }, 150);
+  c.toBlob(function (blob) {
+    if (!blob) return;
+    addFiles([new File([blob], 'صورة-' + Date.now() + '.jpg', { type: 'image/jpeg' })]);
+    if (cam) { cam.shots++; $('camCount').textContent = cam.shots + ' صورة'; }
+  }, 'image/jpeg', 0.95);
+}
+
+function closeCamera() {
+  if (!cam) return;
+  var st = cam.stream;
+  cam = null;
+  if (st && st.getTracks) st.getTracks().forEach(function (t) { t.stop(); });
+  $('camVideo').srcObject = null;
+  $('cam').hidden = true;
+  document.body.classList.remove('no-scroll');
+  if (items.length) setStatus('اتصورت ' + items.length + ' صفحة. كمّل أو ارجع للقائمة.');
+}
+
 /* ---------- التشغيل ---------- */
 function init() {
   $('appName').textContent = CONFIG.appName;
@@ -1276,6 +1415,11 @@ function init() {
   $('camera').addEventListener('change', function (e) {
     addFiles(e.target.files); e.target.value = '';
   });
+  $('camBtn').addEventListener('click', openCamera);
+  $('camClose').addEventListener('click', closeCamera);
+  $('camShoot').addEventListener('click', shootPhoto);
+  $('camNative').addEventListener('click', function () { $('camera').click(); });
+  window.addEventListener('resize', function () { if (cam) layoutCam(); });
 
   /* اختيار حجم الملف */
   document.querySelectorAll('.q-btn').forEach(function (b) {
