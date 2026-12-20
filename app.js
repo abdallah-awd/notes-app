@@ -2089,9 +2089,9 @@ async function addSheetFile(file) {
 var SUM = {
   /* لينك سيرفر التلخيص (Cloudflare Worker). */
   endpoint: 'https://notes-summary.abdallahawd4.workers.dev/summarize',
-  maxMB: 12,
-  requestMB: 25,
-  chunkMB: 24,
+  maxMB: 60,
+  requestMB: 12,
+  chunkMB: 11,
   maxFiles: 20
 };
 var SUM_MIB = 1048576;
