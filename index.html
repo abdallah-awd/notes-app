@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="مذكراتي">
 <title>مذكراتي — صور المحاضرات إلى PDF</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2314e0c0'/%3E%3Cstop offset='1' stop-color='%237c5cff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='15' fill='url(%23g)'/%3E%3Cpath d='M18 24h8l3-5h9l3 5h5v22H18z' fill='none' stroke='%230a0f2c' stroke-width='4'/%3E%3Ccircle cx='32' cy='35' r='6' fill='none' stroke='%230a0f2c' stroke-width='4'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=20261220d">
+<link rel="stylesheet" href="style.css?v=20261220e">
 </head>
 <body>
 
@@ -288,7 +288,12 @@
     </div>
 
     <section class="sum screen-body" id="solveSection" aria-label="حل امتحان">
-      <p class="sum-sub">ارفع ورقة الامتحان (PDF أو صور)، والتطبيق يحلّها سؤال سؤال. لو ضفت المنهج كمان، الإجابات تطلع من المنهج بتاعك — ولو مضفتوش، بيجاوب من معرفته العامة.</p>
+      <p class="sum-sub">ارفع ورقة الامتحان (PDF أو صور)، والتطبيق يحلّها سؤال سؤال.</p>
+
+      <div class="solve-warn" role="note">
+        <p><b>مهم — ارفع المنهج مع ورقة الامتحان.</b> من غير المنهج المساعد بيجاوب من معرفته العامة، وممكن يغلط في أرقام أو تعريفات. ومع المنهج الإجابات بتطلع مطابقة للمادة اللي بتدرسها.</p>
+        <p>والإجابات دي <b>مساعدة مذاكرة، مش مضمونة ١٠٠٪</b> — راجعها قبل ما تسلّمها.</p>
+      </div>
 
       <div class="add-row">
         <label class="big-btn" for="pickSolveExam">
@@ -314,7 +319,6 @@
       </div>
 
       <ul id="solveCtxList" class="sum-list" hidden></ul>
-      <p class="sum-focus-hint">المنهج بيخلّي الإجابات مطابقة للمادة اللي بتدرسها. من غيره الإجابة بتبقى من معرفة المساعد العامة.</p>
 
       <button id="solveBtn" class="big-btn build" type="button" disabled>حلّ الامتحان</button>
       <p id="solveStatus" class="status" role="status" aria-live="polite"></p>
@@ -500,6 +504,6 @@
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="vendor/pdf.min.js"></script>
-<script src="app.js?v=20261220d"></script>
+<script src="app.js?v=20261220e"></script>
 </body>
 </html>

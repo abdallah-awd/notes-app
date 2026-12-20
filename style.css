@@ -563,3 +563,13 @@ body.no-scroll{overflow:hidden}
   content:"الإجابة";display:block;font-size:11.5px;font-weight:800;
   color:#8df5e0;margin-bottom:4px;letter-spacing:.2px;
 }
+
+/* ===== تنبيه شاشة «حلّ لي امتحان» ===== */
+.solve-warn{
+  margin:0 0 14px;padding:12px 14px;border-radius:var(--radius);
+  background:var(--warn-bg);border:1.5px solid var(--warn-line);color:var(--warn-ink);
+  font-size:13px;line-height:1.75;
+}
+.solve-warn p{margin:0}
+.solve-warn p + p{margin-top:8px;padding-top:8px;border-top:1px dashed rgba(255,200,87,.3)}
+.solve-warn b{color:#fff3cf;font-weight:800}
