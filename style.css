@@ -183,7 +183,6 @@ body::before{
 }
 @keyframes spin{to{transform:rotate(360deg)}}
 
-.foot{margin-top:22px;text-align:center;color:var(--muted);font-size:12px}
 
 /* ===== شاشات أكبر ===== */
 @media (min-width:560px){
