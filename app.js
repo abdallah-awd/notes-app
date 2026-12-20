@@ -4019,6 +4019,7 @@ function init() {
   renderSolveFiles();
 
   /* شات مع المساعد */
+  $('chatFab').addEventListener('click', function () { navGo('chat'); });
   chatLoad();
   $('chatSend').addEventListener('click', chatSendNow);
   $('chatInput').addEventListener('keydown', function (e) {
