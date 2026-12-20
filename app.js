@@ -1077,6 +1077,7 @@ async function buildPdf() {
     $('sizeLine').textContent = fmtSize(res.blob.size) + ' · ' + res.pages + ' صفحة';
     var name = (CONFIG.appName || 'notes') + '-' + new Date().toISOString().slice(0, 10) + '.pdf';
     offerDownload(res.blob, name);
+    if ($('buildAskBtn')) $('buildAskBtn').hidden = false;
     setStatus('تم ✓ ملف فيه ' + res.pages + ' صفحة (' + fmtSize(res.blob.size) + ').', 'ok');
   } catch (err) {
     console.error(err);
@@ -2374,6 +2375,7 @@ function showZipResult(res) {
   box.appendChild(msg);
 
   box.hidden = false;
+  if ($('zipAskBtn')) $('zipAskBtn').hidden = false;
   box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
   if (smaller) {
@@ -3055,6 +3057,8 @@ function renderExamPaper() {
   wrap.innerHTML = '';
   wrap.classList.remove('is-graded');
 
+  $('examAskBtn').hidden = !examQs.length;
+
   if (!examQs.length) {
     wrap.hidden = true;
     $('examActions').hidden = true;
@@ -3275,7 +3279,7 @@ function chatTitleOf(c) {
   }
   var t = first || (c.msgs[0] && c.msgs[0].t) || '';
   t = String(t).replace(/\s+/g, ' ').trim();
-  if (!t) return 'محادثة جديدة';
+  if (!t) return (c.ctx && c.ctx.label) ? c.ctx.label : 'محادثة جديدة';
   return t.length > 42 ? t.slice(0, 42) + '…' : t;
 }
 
@@ -3308,6 +3312,7 @@ function chatSave() {
           id: x.id,
           at: x.at,
           updatedAt: x.updatedAt || x.at,
+          ctx: x.ctx || null,
           msgs: (x.msgs || []).slice(-160).map(function (m) {
             var o = { r: m.r, t: m.t, at: m.at };
             if (m.att) o.att = m.att;
@@ -3332,6 +3337,7 @@ function chatLoad() {
           id: String(c.id || chatUid()),
           at: String(c.at || ''),
           updatedAt: String(c.updatedAt || c.at || ''),
+          ctx: (c.ctx && c.ctx.text) ? { label: String(c.ctx.label || ''), text: String(c.ctx.text) } : null,
           msgs: (Array.isArray(c.msgs) ? c.msgs : []).map(function (m) {
             return {
               r: m && m.r === 'a' ? 'a' : 'u',
@@ -3712,6 +3718,102 @@ function chatVoiceToggle() {
 }
 
 
+/* =====================================================================
+   9-ز) «كمّل الشات» — شات جديد مربوط بنتيجة الأداة
+   لما الأداة تخلص (امتحان، حل، ملخص، ضغط، PDF) بيظهر زرار «كمّل الشات»
+   بيفتح محادثة جديدة ومعاها سياق النتيجة دي، والمساعد يبقى فاهم هو
+   بيكمل من إيه. المحادثة بتتحفظ في «محادثاتي» زي أي محادثة تانية.
+   ===================================================================== */
+function chatStartFrom(label, text) {
+  var ctxText = String(text || '').trim().slice(0, 7000);
+  var chat = {
+    id: chatUid(),
+    at: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    msgs: [],
+    ctx: { label: label, text: ctxText }
+  };
+  CHATS.list.push(chat);
+  CHATS.curId = chat.id;
+  chatMsgs = chat.msgs;
+  chatLastFiles = null;
+  chatAtts = [];
+  renderChatAtts();
+  chatShared = null;
+  chatNewArmed = false;
+  $('chatShareBox').hidden = true;
+  $('chatRetryWrap').hidden = true;
+  chatSave();
+  chatListToggle(false);
+  if (!chatSheetIsOpen()) {
+    history.pushState({ inApp: true, screen: NAV.cur, sheet: 'chat' }, '', navHash(NAV.cur));
+    openChatSheet();
+  } else {
+    chatRender();
+  }
+  setChatStatus('');
+  var log = $('chatLog');
+  if (log) log.scrollTop = 0;
+  setTimeout(function () {
+    var input = $('chatInput');
+    if (input) { try { input.focus({ preventScroll: true }); } catch (e) { } }
+  }, 300);
+}
+
+/* نصوص السياق لكل أداة */
+function examContextText() {
+  if (!examQs.length) return '';
+  var lines = ['ده امتحان عملته في التطبيق (' + (examTitle || 'امتحان على المنهج') + ') وعدد أسئلته ' + examQs.length + ':'];
+  examQs.forEach(function (q, i) {
+    var n = arDigits(i + 1);
+    if (q.options && q.options.length) {
+      lines.push(n + ') ' + q.q);
+      q.options.forEach(function (o, k) { lines.push('   ' + ['أ', 'ب', 'ج', 'د', 'هـ'][k] + '. ' + o); });
+      if (examGraded) {
+        if (q.correct) lines.push('   الإجابة الصح: ' + q.correct);
+        if (examPicks[i] != null && examPicks[i] !== '') lines.push('   إجابتي: ' + examPicks[i]);
+      }
+    } else {
+      lines.push(n + ') ' + q.q);
+      if (examGraded) {
+        if (q.answer) lines.push('   الإجابة النموذجية: ' + q.answer);
+        if (examPicks[i]) lines.push('   إجابتي: ' + examPicks[i]);
+      }
+    }
+  });
+  return lines.join('\n');
+}
+
+function solveContextText() {
+  if (!solveAnswers.length) return '';
+  var lines = ['ده حل امتحان عملته في التطبيق، وفيه ' + solveAnswers.length + ' سؤال:'];
+  solveAnswers.forEach(function (a, i) {
+    lines.push(arDigits(i + 1) + ') ' + a.q);
+    lines.push('   الإجابة: ' + a.a);
+    if (a.why) lines.push('   السبب: ' + a.why);
+  });
+  return lines.join('\n');
+}
+
+function sumContextText() {
+  return voiceText ? ('ده ملخص المنهج اللي التطبيق عمله:\n' + voiceText) : '';
+}
+
+function zipContextText() {
+  var box = $('zipResult');
+  if (!zipPick || !box || box.hidden) return '';
+  return 'ده ملف PDF ضغطته في التطبيق.\nاسم الملف: ' + zipPick.name +
+    '\nالحجم الأصلي: ' + fmtSize(zipPick.size) +
+    '\nعدد الصفحات: ' + arDigits(zipPick.pages || 0) +
+    '\nنتيجة الضغط: ' + String(box.innerText || '').replace(/\n+/g, ' — ').slice(0, 400);
+}
+
+function buildContextText() {
+  if (!items || !items.length) return '';
+  return 'ده ملف PDF عملته من ' + arDigits(items.length) + ' صفحة/صورة في التطبيق (' +
+    (mode === 'color' ? 'ألوان أصلية' : 'أبيض وأسود نضيف') + ').';
+}
+
 /* ---------- رسم الشات ---------- */
 function setChatStatus(msg, kind) {
   var el = $('chatStatus');
@@ -3754,6 +3856,18 @@ function chatBubble(role, text, key, att) {
 function chatRender() {
   var log = $('chatLog');
   log.innerHTML = '';
+
+  var curCtx = (!chatShared && chatCurrent()) ? chatCurrent().ctx : null;
+  if (curCtx && curCtx.label) {
+    var banner = document.createElement('div');
+    banner.className = 'chat-ctx';
+    var bt = document.createElement('b');
+    bt.textContent = '💬 مكمّل من: ' + curCtx.label;
+    var bs = document.createElement('span');
+    bs.textContent = 'المساعد شايف نتيجة الأداة دي، فتقدر تسأله فيها على طول.';
+    banner.appendChild(bt); banner.appendChild(bs);
+    log.appendChild(banner);
+  }
 
   var list = chatShared ? chatShared.m : chatMsgs;
   list.forEach(function (m, i) {
@@ -3811,9 +3925,15 @@ async function chatAsk() {
       res = await fetch(CHAT.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(chatLastFiles && chatLastFiles.length
-          ? { messages: history, files: chatLastFiles.map(function (f) { return { mime: f.mime, data: f.data, name: f.name }; }) }
-          : { messages: history })
+        body: JSON.stringify((function () {
+          var cur = chatCurrent();
+          var payload = { messages: history };
+          if (chatLastFiles && chatLastFiles.length) {
+            payload.files = chatLastFiles.map(function (f) { return { mime: f.mime, data: f.data, name: f.name }; });
+          }
+          if (cur && cur.ctx && cur.ctx.text) payload.context = cur.ctx.text;
+          return payload;
+        })())
       });
     } catch (e) {
       throw new Error('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.');
@@ -4153,6 +4273,7 @@ async function solveBatches(list) {
 }
 
 function renderSolveAnswers(title, answers, note) {
+  if ($('solveAskBtn')) $('solveAskBtn').hidden = !(answers && answers.length);
   var wrap = $('solveResult');
   wrap.innerHTML = '';
   if (!answers.length) { wrap.hidden = true; return; }
@@ -4398,6 +4519,7 @@ function voiceStop() {
 function voiceLoad(text) {
   voiceStop();
   voiceText = String(text || '');
+  if ($('sumAskBtn')) $('sumAskBtn').hidden = !voiceText.trim();
   voiceChunks = voiceSplit(voiceText);
   var box = $('sumVoice');
   if (!box) return;
@@ -5125,6 +5247,11 @@ function init() {
   $('chatNativeShareBtn').addEventListener('click', chatNativeShare);
   $('chatNewBtn').addEventListener('click', function () { chatStartNew(); });
   $('chatListBtn').addEventListener('click', function () { chatListToggle(true); });
+  $('examAskBtn').addEventListener('click', function () { chatStartFrom('امتحان المنهج', examContextText()); });
+  $('solveAskBtn').addEventListener('click', function () { chatStartFrom('حل الامتحان', solveContextText()); });
+  $('sumAskBtn').addEventListener('click', function () { chatStartFrom('ملخص المنهج', sumContextText()); });
+  $('zipAskBtn').addEventListener('click', function () { chatStartFrom('ضغط PDF', zipContextText()); });
+  $('buildAskBtn').addEventListener('click', function () { chatStartFrom('ملف PDF من صور', buildContextText()); });
   $('chatListBack').addEventListener('click', function () { chatListToggle(false); });
   $('chatListNew').addEventListener('click', function () { chatStartNew(); });
   $('chatStartMine').addEventListener('click', function () {
