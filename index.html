@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="مذكراتي">
 <title>مذكراتي — صور المحاضرات إلى PDF</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2314e0c0'/%3E%3Cstop offset='1' stop-color='%237c5cff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='15' fill='url(%23g)'/%3E%3Cpath d='M18 24h8l3-5h9l3 5h5v22H18z' fill='none' stroke='%230a0f2c' stroke-width='4'/%3E%3Ccircle cx='32' cy='35' r='6' fill='none' stroke='%230a0f2c' stroke-width='4'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=20261220b">
+<link rel="stylesheet" href="style.css?v=20261220d">
 </head>
 <body>
 
@@ -45,6 +45,33 @@
         <span class="hc-body">
           <span class="hc-title">لخّص المنهج</span>
           <span class="hc-note">ارفع PDF أو صور المنهج، واختار التركيز واللغة والطول، وتاخد ملخص في PDF.</span>
+        </span>
+        <span class="hc-arrow" aria-hidden="true">‹</span>
+      </button>
+
+      <button class="home-card" type="button" data-go="exam">
+        <span class="hc-ico" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="4" width="15" height="17" rx="2.5"/><path d="M9 3h6v3H9z"/><path d="M8.5 11.5l1.6 1.6 3-3"/><path d="M14.5 12.5h2"/><path d="M8.5 17h1.8"/><path d="M13 17h3.5"/></svg></span>
+        <span class="hc-body">
+          <span class="hc-title">امتحنّي على المنهج</span>
+          <span class="hc-note">ارفع المنهج، اختار اختيار من متعدد أو مقالي أو ميكس، وحلّ — الإجابات تظهر بعد الحل.</span>
+        </span>
+        <span class="hc-arrow" aria-hidden="true">‹</span>
+      </button>
+
+      <button class="home-card" type="button" data-go="solve">
+        <span class="hc-ico" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M8.5 13.5l1.8 1.8 3.4-3.4"/><path d="M8.5 18h7"/></svg></span>
+        <span class="hc-body">
+          <span class="hc-title">حلّ لي امتحان</span>
+          <span class="hc-note">عندك امتحان PDF أو صور أسئلة؟ ارفعه والتطبيق يحلّهولك سؤال سؤال.</span>
+        </span>
+        <span class="hc-arrow" aria-hidden="true">‹</span>
+      </button>
+
+      <button class="home-card" type="button" data-go="chat">
+        <span class="hc-ico" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12.5a7.5 7.5 0 0 1-7.5 7.5H8l-4 3v-4.6A7.5 7.5 0 0 1 4 12.5v-.5A7.5 7.5 0 0 1 11.5 4h1A7.5 7.5 0 0 1 20 11.5z"/><path d="M9 11h6M9 14.5h4"/></svg></span>
+        <span class="hc-body">
+          <span class="hc-title">اسأل المساعد</span>
+          <span class="hc-note">شات مع مساعد يشرحلك ويجاوبك على أسئلة المنهج — وتقدر تشير الشات لحد يذاكر منه.</span>
         </span>
         <span class="hc-arrow" aria-hidden="true">‹</span>
       </button>
@@ -183,6 +210,176 @@
     </section>
   </section>
 
+  <!-- ===== شاشة: امتحان على المنهج ===== -->
+  <section class="screen" id="s-exam" data-screen="exam" hidden>
+    <div class="screen-head">
+      <button class="back-btn" type="button" data-back>
+        <span class="b-ico" aria-hidden="true">→</span>
+        <span>رجوع</span>
+      </button>
+      <h2 class="screen-title">امتحنّي على المنهج</h2>
+    </div>
+
+    <section class="sum screen-body" id="examSection" aria-label="امتحان على المنهج">
+      <p class="sum-sub">ارفع ملف PDF المنهج أو صور الورق، اختار نوع الامتحان وعدد الأسئلة، والتطبيق يعملّك امتحان. الإجابات والتصحيح بيظهروا بعد ما تحل.</p>
+
+      <div class="add-row">
+        <label class="big-btn" for="pickExamPdf">
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg></span>
+          <span>ملف PDF</span>
+        </label>
+        <input id="pickExamPdf" type="file" accept="application/pdf,.pdf" multiple hidden>
+        <label class="big-btn" for="pickExamImg">
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg></span>
+          <span>صور المنهج</span>
+        </label>
+        <input id="pickExamImg" type="file" accept="image/*" multiple hidden>
+      </div>
+
+      <ul id="examList" class="sum-list" hidden></ul>
+      <p class="sum-focus-hint sum-size-hint">الحد الأقصى ٦٠ ميجا إجماليًا في المرة. الملفات الكبيرة بتتقسم تلقائيًا والأسئلة بتتجمع من كل الأجزاء.</p>
+
+      <div class="quality exam-kind">
+        <div class="q-head">
+          <span class="q-title">نوع الامتحان</span>
+          <span id="examKindHint" class="q-size">اختيار من متعدد</span>
+        </div>
+        <div class="q-btns">
+          <button class="q-btn is-on" data-ek="mcq" type="button"><b>MCQ</b><span>اختيار من متعدد</span></button>
+          <button class="q-btn" data-ek="essay" type="button"><b>مقالي</b><span>نموذج إجابة</span></button>
+          <button class="q-btn" data-ek="mixed" type="button"><b>ميكس</b><span>الاتنين مع بعض</span></button>
+        </div>
+      </div>
+
+      <div class="quality exam-count">
+        <div class="q-head">
+          <span class="q-title">عدد الأسئلة</span>
+          <span id="examCountHint" class="q-size">عدد الأسئلة: ١٠</span>
+        </div>
+        <div class="q-btns">
+          <button class="q-btn" data-en="5" type="button"><b>٥</b><span>سريع</span></button>
+          <button class="q-btn is-on" data-en="10" type="button"><b>١٠</b><span>متوازن</span></button>
+          <button class="q-btn" data-en="15" type="button"><b>١٥</b><span>مراجعة</span></button>
+        </div>
+      </div>
+
+      <button id="examBtn" class="big-btn build" type="button" disabled>اعمل الامتحان</button>
+      <p id="examStatus" class="status" role="status" aria-live="polite"></p>
+
+      <div id="examResult" class="exam-result" role="status" aria-live="polite" hidden></div>
+      <div id="examPaper" class="exam-paper" hidden></div>
+      <div id="examActions" class="exam-actions" hidden>
+        <button id="examGradeBtn" class="big-btn build" type="button">صحّح الامتحان</button>
+        <button id="examAgainBtn" class="big-btn" type="button">امتحان تاني بنفس الملفات</button>
+      </div>
+
+      <p class="sum-privacy">الملفات اللي بترفعها للامتحان بتتبعت لجوجل عشان تتولّد الأسئلة. على الحساب المجاني جوجل ممكن تستخدمها في تحسين خدماتها.</p>
+    </section>
+  </section>
+
+  <!-- ===== شاشة: حل امتحان جاهز ===== -->
+  <section class="screen" id="s-solve" data-screen="solve" hidden>
+    <div class="screen-head">
+      <button class="back-btn" type="button" data-back>
+        <span class="b-ico" aria-hidden="true">→</span>
+        <span>رجوع</span>
+      </button>
+      <h2 class="screen-title">حلّ لي امتحان</h2>
+    </div>
+
+    <section class="sum screen-body" id="solveSection" aria-label="حل امتحان">
+      <p class="sum-sub">ارفع ورقة الامتحان (PDF أو صور)، والتطبيق يحلّها سؤال سؤال. لو ضفت المنهج كمان، الإجابات تطلع من المنهج بتاعك — ولو مضفتوش، بيجاوب من معرفته العامة.</p>
+
+      <div class="add-row">
+        <label class="big-btn" for="pickSolveExam">
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg></span>
+          <span>ملف الامتحان</span>
+        </label>
+        <input id="pickSolveExam" type="file" accept="application/pdf,.pdf" multiple hidden>
+        <label class="big-btn" for="pickSolveImg">
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg></span>
+          <span>صور الأسئلة</span>
+        </label>
+        <input id="pickSolveImg" type="file" accept="image/*" multiple hidden>
+      </div>
+
+      <ul id="solveList" class="sum-list" hidden></ul>
+
+      <div class="add-row one">
+        <label class="big-btn" for="pickSolveCtx">
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v18H6.5A2.5 2.5 0 0 1 4 18.5z"/><path d="M8 3v18"/><path d="M12 8h4M12 12h4"/></svg></span>
+          <span>ضيف المنهج (اختياري)</span>
+        </label>
+        <input id="pickSolveCtx" type="file" accept="application/pdf,.pdf,image/*" multiple hidden>
+      </div>
+
+      <ul id="solveCtxList" class="sum-list" hidden></ul>
+      <p class="sum-focus-hint">المنهج بيخلّي الإجابات مطابقة للمادة اللي بتدرسها. من غيره الإجابة بتبقى من معرفة المساعد العامة.</p>
+
+      <button id="solveBtn" class="big-btn build" type="button" disabled>حلّ الامتحان</button>
+      <p id="solveStatus" class="status" role="status" aria-live="polite"></p>
+
+      <div id="solveResult" class="exam-paper" hidden></div>
+
+      <p class="sum-privacy">الملفات بتتبعت لجوجل عشان تتقرا وتتحل. على الحساب المجاني جوجل ممكن تستخدمها في تحسين خدماتها.</p>
+    </section>
+  </section>
+
+  <!-- ===== شاشة: شات مع المساعد ===== -->
+  <section class="screen" id="s-chat" data-screen="chat" hidden>
+    <div class="screen-head">
+      <button class="back-btn" type="button" data-back>
+        <span class="b-ico" aria-hidden="true">→</span>
+        <span>رجوع</span>
+      </button>
+      <h2 class="screen-title">اسأل المساعد</h2>
+    </div>
+
+    <section class="chat screen-body" id="chatSection" aria-label="شات مع المساعد">
+      <div id="chatShared" class="chat-shared" hidden>
+        <p class="chat-shared-title">شات مشترك</p>
+        <p class="chat-shared-note">ده شات حد شاركه معاك. اقراه عادي وذاكر منه — ولو عايز تسأل أسئلتك، ابدأ شات جديد عندك.</p>
+        <button id="chatStartMine" class="big-btn primary" type="button">ابدأ شات جديد عندك</button>
+      </div>
+
+      <div id="chatLog" class="chat-log" aria-live="polite"></div>
+
+      <div id="chatSuggest" class="chat-suggest">
+        <button class="chip" type="button" data-say="اشرحلي فكرة صعبة في المنهج بأبسط طريقة">اشرحلي فكرة صعبة</button>
+        <button class="chip" type="button" data-say="اختبرني في اللي ذاكرته النهاردة بأسئلة قصيرة">اختبرني</button>
+        <button class="chip" type="button" data-say="اعمللي خطة مراجعة ليلة الامتحان">خطة مراجعة</button>
+      </div>
+
+      <div id="chatCompose" class="chat-compose">
+        <textarea id="chatInput" class="chat-input" dir="auto" rows="1" maxlength="2000"
+          placeholder="اكتب سؤالك…"></textarea>
+        <button id="chatSend" class="chat-send" type="button">إرسال</button>
+      </div>
+
+      <p id="chatStatus" class="status" role="status" aria-live="polite"></p>
+      <div class="chat-retry" id="chatRetryWrap" hidden>
+        <button id="chatRetryBtn" class="c-btn" type="button">جرّب تاني</button>
+      </div>
+
+      <div class="chat-actions">
+        <button id="chatShareBtn" class="big-btn" type="button">شير الشات</button>
+        <button id="chatNewBtn" class="big-btn" type="button">شات جديد</button>
+      </div>
+
+      <div id="chatShareBox" class="chat-share" hidden>
+        <p class="chat-share-note">أي حد معاه اللينك ده يقدر يقرا الشات. اللينك نفسه شايل الشات جواه، مش متخزّن على أي سيرفر ومش بيخلص.</p>
+        <textarea id="chatShareLink" class="chat-share-link" readonly rows="3" dir="ltr"></textarea>
+        <div class="chat-share-btns">
+          <button id="chatCopyBtn" class="big-btn primary" type="button">انسخ اللينك</button>
+          <button id="chatNativeShareBtn" class="big-btn" type="button" hidden>شير من الموبايل</button>
+        </div>
+        <p id="chatShareInfo" class="sum-focus-hint"></p>
+      </div>
+
+      <p class="sum-privacy">رسايل الشات بتتبعت لجوجل عشان المساعد يرد. على الحساب المجاني جوجل ممكن تستخدمها في تحسين خدماتها.</p>
+    </section>
+  </section>
+
   <!-- ===== شاشة: ضغط PDF ===== -->
   <section class="screen" id="s-zip" data-screen="zip" hidden>
     <div class="screen-head">
@@ -296,13 +493,13 @@
 </div>
 
 <footer class="foot">
-  <span id="footNote">الملفات بتتعالج على جهازك. التلخيص بس هو اللي بيبعت الملفات للسيرفر.</span>
+  <span id="footNote">الملفات بتتعالج على جهازك. التلخيص والامتحان بس هما اللي بيبعتوا الملفات للسيرفر.</span>
 </footer>
 
 <script src="vendor/pdf-lib.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="vendor/pdf.min.js"></script>
-<script src="app.js?v=20261220b"></script>
+<script src="app.js?v=20261220d"></script>
 </body>
 </html>

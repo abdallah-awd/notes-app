@@ -20,6 +20,9 @@
   --g-files:linear-gradient(135deg,#7c5cff,#d946ef);
   --g-sum:linear-gradient(135deg,#ff5c8a,#ff9f43);
   --g-zip:linear-gradient(135deg,#ffc857,#ff7a45);
+  --g-exam:linear-gradient(135deg,#9dff8b,#22c55e);
+  --g-chat:linear-gradient(135deg,#7dd3fc,#4f46e5);
+  --g-solve:linear-gradient(135deg,#c3a6ff,#5eead4);
   --g-cta:linear-gradient(135deg,#14e0c0,#22a7f0);
 }
 
@@ -359,6 +362,9 @@ body.no-scroll{overflow:hidden}
 .home-card[data-go="files"]{--hc-grad:var(--g-files)}
 .home-card[data-go="sum"]{--hc-grad:var(--g-sum)}
 .home-card[data-go="zip"]{--hc-grad:var(--g-zip)}
+.home-card[data-go="exam"]{--hc-grad:var(--g-exam)}
+.home-card[data-go="chat"]{--hc-grad:var(--g-chat)}
+.home-card[data-go="solve"]{--hc-grad:var(--g-solve)}
 
 .hc-ico{
   flex:0 0 auto;width:48px;height:48px;border-radius:15px;
@@ -400,3 +406,160 @@ body.no-scroll{overflow:hidden}
 }
 .hc-ico svg{width:24px;height:24px}
 .big-btn.primary .ico svg{stroke:#04211d}
+
+/* ===== شاشة الامتحان ===== */
+.exam-title{
+  margin:6px 2px 12px;font-size:17px;font-weight:800;line-height:1.4;
+  background:var(--g-exam);-webkit-background-clip:text;background-clip:text;
+  color:transparent;-webkit-text-fill-color:transparent;
+}
+.exam-paper{margin:6px 0 14px}
+.exam-title,.ex-q,.exam-result,.exam-paper,.ex-answer{scroll-margin-top:92px}
+.exam-paper[hidden]{display:none}
+
+.ex-q{
+  margin:0 0 10px;padding:12px 12px 14px;border:1.5px solid var(--line);
+  border-radius:var(--radius);background:var(--card);
+}
+.ex-qtext{display:flex;gap:8px;align-items:flex-start;margin:0 0 10px;font-size:15px;line-height:1.65;font-weight:600}
+.ex-num{
+  flex:0 0 auto;width:24px;height:24px;border-radius:8px;margin-top:2px;
+  background:var(--g-exam);color:#04211d;font-size:13px;font-weight:800;
+  display:flex;align-items:center;justify-content:center;
+}
+.ex-qlabel{flex:1 1 auto;min-width:0}
+
+.ex-opts{display:flex;flex-direction:column;gap:8px}
+.ex-opt{
+  display:flex;align-items:flex-start;gap:9px;width:100%;text-align:start;
+  padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;
+  background:rgba(255,255,255,.05);color:var(--ink);font:inherit;font-size:14px;
+  line-height:1.6;cursor:pointer;
+}
+.ex-opt:active{background:rgba(255,255,255,.1)}
+.ex-key{
+  flex:0 0 auto;width:22px;height:22px;border-radius:7px;
+  border:1.5px solid var(--line);font-size:12px;font-weight:800;
+  display:flex;align-items:center;justify-content:center;color:var(--muted);
+}
+.ex-otext{flex:1 1 auto;min-width:0}
+.ex-opt.is-on{border-color:rgba(157,255,139,.85);background:rgba(34,197,94,.16)}
+.ex-opt.is-on .ex-key{background:var(--g-exam);border-color:transparent;color:#04211d}
+.ex-opt.is-right{border-color:rgba(94,240,200,.9);background:rgba(94,240,200,.15)}
+.ex-opt.is-right .ex-key{background:rgba(94,240,200,.9);border-color:transparent;color:#04211d}
+.ex-opt.is-wrong{border-color:rgba(255,143,163,.85);background:rgba(255,143,163,.14)}
+.ex-opt.is-wrong .ex-key{background:rgba(255,143,163,.85);border-color:transparent;color:#3a0b16}
+.exam-paper.is-graded .ex-opt{cursor:default}
+
+.ex-essay{
+  display:block;width:100%;box-sizing:border-box;min-height:96px;padding:10px 12px;
+  border:1.5px solid var(--line);border-radius:12px;background:rgba(255,255,255,.06);
+  color:var(--ink);font:inherit;font-size:14px;line-height:1.7;resize:vertical;
+}
+.ex-essay[readonly]{opacity:.85}
+
+.ex-why{
+  margin:10px 0 0;padding-top:9px;border-top:1px dashed var(--line);
+  font-size:13px;line-height:1.7;color:#bff7e6;
+}
+.ex-why b{color:#fff;font-weight:800}
+
+.exam-result{
+  margin:0 0 12px;padding:12px 14px;border-radius:var(--radius);
+  border:1.5px solid rgba(157,255,139,.5);background:rgba(34,197,94,.14);
+}
+.exam-result[hidden]{display:none}
+.exam-score{margin:0;font-size:16px;font-weight:800;color:#d7ffd0}
+.exam-note{margin:6px 0 0;font-size:12.5px;line-height:1.6;color:#c9f7c2}
+
+.exam-actions{display:flex;flex-direction:column;gap:10px;margin-top:4px}
+.exam-actions[hidden]{display:none}
+
+/* ===== شاشة الشات ===== */
+.chat{display:flex;flex-direction:column;gap:10px}
+.chat-log{
+  display:flex;flex-direction:column;gap:8px;padding:4px 0 6px;
+  min-height:200px;max-height:60vh;overflow-y:auto;
+  -webkit-overflow-scrolling:touch;
+}
+.chat-row{display:flex;width:100%}
+.chat-row.is-me{justify-content:flex-start}
+.chat-row.is-bot{justify-content:flex-end}
+.chat-bubble{
+  max-width:86%;padding:10px 12px;border-radius:16px;font-size:14.5px;
+  line-height:1.75;white-space:pre-wrap;word-break:break-word;
+}
+.is-me .chat-bubble{
+  background:linear-gradient(135deg,rgba(125,211,252,.2),rgba(79,70,229,.3));
+  border:1px solid rgba(125,211,252,.42);
+  border-start-end-radius:6px;
+}
+.is-bot .chat-bubble{
+  background:rgba(255,255,255,.07);border:1px solid var(--line);
+  border-start-start-radius:6px;
+}
+.chat-typing{color:var(--muted);font-style:italic}
+
+.chat-suggest{display:flex;flex-wrap:wrap;gap:8px}
+.chat-suggest[hidden]{display:none}
+.chip{
+  min-height:40px;padding:8px 14px;border-radius:999px;border:1.5px solid var(--line);
+  background:rgba(255,255,255,.06);color:var(--ink);font:inherit;font-size:13px;cursor:pointer;
+}
+.chip:active{border-color:rgba(125,211,252,.6);background:rgba(125,211,252,.14)}
+
+.chat-compose{display:flex;gap:8px;align-items:flex-end}
+.chat-compose[hidden]{display:none}
+.chat-input{
+  flex:1 1 auto;min-height:48px;max-height:140px;padding:12px;box-sizing:border-box;
+  border-radius:14px;border:1.5px solid var(--line);background:rgba(255,255,255,.06);
+  color:var(--ink);font:inherit;font-size:15px;line-height:1.6;resize:none;
+}
+.chat-send{
+  flex:0 0 auto;min-height:48px;padding:0 18px;border-radius:14px;border:0;
+  background:var(--g-chat);color:#08122b;font:inherit;font-weight:800;font-size:15px;cursor:pointer;
+}
+.chat-send:disabled{opacity:.55}
+
+.chat-retry{display:flex;justify-content:center}
+.chat-retry[hidden]{display:none}
+
+.chat-actions{display:flex;gap:10px}
+.chat-actions[hidden]{display:none}
+.chat-actions .big-btn{flex:1 1 0;min-width:0}
+.chat-actions .big-btn[hidden]{display:none}
+.chat-actions .big-btn:disabled{opacity:.5}
+
+.chat-share{
+  padding:12px 14px;border-radius:var(--radius);border:1.5px solid rgba(125,211,252,.45);
+  background:rgba(125,211,252,.1);
+}
+.chat-share[hidden]{display:none}
+.chat-share-note{margin:0 0 10px;font-size:12.5px;line-height:1.7;color:#cfe6ff}
+.chat-share-link{
+  width:100%;box-sizing:border-box;padding:10px;border-radius:12px;
+  border:1.5px solid var(--line);background:rgba(0,0,0,.3);color:#cfe3ff;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5;
+  word-break:break-all;resize:vertical;
+}
+.chat-share-btns{display:flex;gap:8px;margin-top:10px}
+.chat-share-btns .big-btn{flex:1 1 0;min-width:0}
+
+.chat-shared{
+  padding:12px 14px;border-radius:var(--radius);
+  border:1.5px solid rgba(157,255,139,.45);background:rgba(34,197,94,.12);
+}
+.chat-shared[hidden]{display:none}
+.chat-shared-title{margin:0 0 6px;font-size:15px;font-weight:800;color:#d7ffd0}
+.chat-shared-note{margin:0 0 10px;font-size:13px;line-height:1.7;color:#c9f7c2}
+
+/* ===== إجابة سؤال في «حلّ لي امتحان» ===== */
+.ex-answer{
+  margin:10px 0 0;padding:10px 12px;border-radius:12px;
+  background:rgba(94,234,212,.1);border:1px solid rgba(94,234,212,.32);
+  font-size:14.5px;line-height:1.8;white-space:pre-wrap;word-break:break-word;color:#e9fffb;
+}
+.ex-answer::before{
+  content:"الإجابة";display:block;font-size:11.5px;font-weight:800;
+  color:#8df5e0;margin-bottom:4px;letter-spacing:.2px;
+}

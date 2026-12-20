@@ -2794,18 +2794,1000 @@ async function buildSummaryPdf(text) {
 }
 
 /* =====================================================================
+   9-ب) امتحان على المنهج
+   المستخدم بيرفع PDF المنهج أو صور، بيختار نوع الامتحان (اختيار من متعدد /
+   مقالي / ميكس) وعدد الأسئلة، والصفحة بتبعت الملفات للـWorker اللي بيسأل
+   چيميناي ويرجّع الأسئلة. التصحيح والإجابات بيظهروا بعد ما الطالب يحل.
+   ===================================================================== */
+var EXAM = {
+  endpoint: 'https://notes-summary.abdallahawd4.workers.dev/exam',
+  maxMB: 60,
+  maxFiles: 20
+};
+var EXAM_MAX_INPUT_BYTES = EXAM.maxMB * SUM_MIB;
+var OPT_KEYS = ['أ', 'ب', 'ج', 'د', 'هـ', 'و'];
+
+var examFiles = [];      /* {file, kind:'pdf'|'image'} */
+var examKind = 'mcq';    /* mcq | essay | mixed */
+var examCount = 10;
+var examBusy = false;
+var examQs = [];         /* الأسئلة اللي رجعت من السيرفر */
+var examPicks = [];      /* إجابة الطالب لكل سؤال */
+var examGraded = false;
+var examTitle = '';
+
+function setExamStatus(msg, kind) {
+  var el = $('examStatus');
+  el.textContent = msg || '';
+  el.className = 'status' + (kind ? ' ' + kind : '');
+}
+
+function updateExamBtn() {
+  var btn = $('examBtn');
+  if (!btn) return;
+  btn.disabled = !examFiles.length || examBusy;
+  btn.textContent = examBusy ? 'بنكتب الأسئلة…' : 'اعمل الامتحان';
+}
+
+function renderExamFiles() {
+  var ul = $('examList');
+  ul.innerHTML = '';
+  ul.hidden = examFiles.length === 0;
+  examFiles.forEach(function (f, i) {
+    var li = document.createElement('li');
+    var ic = document.createElement('span');
+    ic.className = 's-ico';
+    ic.textContent = f.kind === 'pdf' ? '📄' : '🖼️';
+    var nm = document.createElement('span');
+    nm.className = 's-name';
+    nm.textContent = f.file.name;
+    var sz = document.createElement('span');
+    sz.className = 's-size';
+    sz.textContent = fmtSize(f.file.size);
+    var x = document.createElement('button');
+    x.type = 'button';
+    x.className = 's-x';
+    x.textContent = '✕';
+    x.setAttribute('aria-label', 'شيل ' + f.file.name);
+    x.addEventListener('click', function () {
+      examFiles.splice(i, 1);
+      renderExamFiles();
+    });
+    li.appendChild(ic); li.appendChild(nm); li.appendChild(sz); li.appendChild(x);
+    ul.appendChild(li);
+  });
+  updateExamBtn();
+}
+
+function addExamFiles(fileList) {
+  var files = Array.prototype.slice.call(fileList || []);
+  if (!files.length || examBusy) return;
+  var total = examFiles.reduce(function (n, f) { return n + f.file.size; }, 0);
+  var msg = '';
+  files.forEach(function (f) {
+    var isPdf = /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name);
+    var isImg = /^image\//i.test(f.type);
+    if (!isPdf && !isImg) { msg = '"' + f.name + '" مش PDF ولا صورة.'; return; }
+    if (examFiles.length >= EXAM.maxFiles) { msg = 'عدد الملفات وصل الحد (' + EXAM.maxFiles + ').'; return; }
+    if (total + f.size > EXAM_MAX_INPUT_BYTES) { msg = 'الحجم الإجمالي أكبر من ' + EXAM.maxMB + ' ميجا. شيل ملف أو قلّل حجم الملفات.'; return; }
+    total += f.size;
+    examFiles.push({ file: f, kind: isPdf ? 'pdf' : 'image' });
+  });
+  renderExamFiles();
+  setExamStatus(msg, msg ? 'err' : '');
+}
+
+function examRequestError(response, data) {
+  var code = (data && data.code) || '';
+  if (code === 'limit' || response.status === 429) {
+    return 'الحد المجاني اليومي للامتحانات خلص النهاردة. بترجع تاني بكرة — الملفات اللي رفعتها لسه هنا.';
+  }
+  if (code === 'too_big' || response.status === 413) {
+    return 'جزء من الملفات أكبر من حد الإرسال. قلّل عدد الصور أو قسّم الـPDF.';
+  }
+  if (code === 'not_configured') return 'خدمة الامتحان مش متظبّطة على السيرفر لسه.';
+  return (data && data.message) || 'حصلت مشكلة وانت بتعمل الامتحان. جرّب تاني.';
+}
+
+async function requestExam(items, count) {
+  var payload = [];
+  for (var i = 0; i < items.length; i++) {
+    payload.push({ mime: items[i].mime, data: await fileToBase64(items[i].blob) });
+  }
+  var res;
+  try {
+    res = await fetch(EXAM.endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ files: payload, count: count, kind: examKind })
+    });
+  } catch (e) {
+    throw new Error('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.');
+  }
+  var data = null;
+  try { data = await res.json(); } catch (e) { data = null; }
+  if (!res.ok || !data || data.ok !== true) throw new Error(examRequestError(res, data));
+  return data.exam || { title: '', questions: [] };
+}
+
+/* بنجهّز الملفات في دفعات صغيرة (نفس حد الإرسال الآمن بتاع التلخيص) */
+async function examBatches() {
+  var batches = [];
+  var cur = [];
+  var curBytes = 0;
+  function flush() {
+    if (cur.length) { batches.push(cur); cur = []; curBytes = 0; }
+  }
+  for (var i = 0; i < examFiles.length; i++) {
+    var sel = examFiles[i];
+    if (sel.kind === 'pdf' && sel.file.size > SUM_CHUNK_BYTES) {
+      await flush();
+      await forEachPdfChunk(sel.file, async function (blob) {
+        batches.push([{ blob: blob, mime: 'application/pdf' }]);
+      });
+      continue;
+    }
+    var blob = sel.file;
+    var mime = 'application/pdf';
+    if (sel.kind === 'image') {
+      blob = await reencode(sel.file, 1600, 0.8);
+      mime = 'image/jpeg';
+    }
+    if (blob.size > SUM_CHUNK_BYTES) throw new Error('صورة أو صفحة كبيرة قوي على الإرسال. جرّب ملف أصغر.');
+    if (curBytes + blob.size > SUM_CHUNK_BYTES) flush();
+    cur.push({ blob: blob, mime: mime });
+    curBytes += blob.size;
+  }
+  flush();
+  return batches;
+}
+
+/* الأسئلة بتتجمع من كل الأجزاء، وبنشيل المتكرر، وفي الميكس بنضمن
+   إن الأسئلة المقالية تفضل موجودة بدل ما القص يشيلها. */
+function pickExamQuestions(all, kind, count) {
+  var seen = {};
+  var uniq = [];
+  all.forEach(function (q) {
+    if (!q || !q.q) return;
+    var key = String(q.q).replace(/\s+/g, ' ').trim().slice(0, 140);
+    if (!key || seen[key]) return;
+    seen[key] = 1;
+    uniq.push(q);
+  });
+  if (kind !== 'mixed') return uniq.slice(0, count);
+  var essayWanted = Math.max(1, Math.round(count / 2));
+  var essays = uniq.filter(function (q) { return q.type === 'essay'; }).slice(0, essayWanted);
+  var mcqs = uniq.filter(function (q) { return q.type !== 'essay'; });
+  var out = mcqs.slice(0, Math.max(0, count - essays.length)).concat(essays);
+  return out.slice(0, count);
+}
+
+async function makeExam() {
+  if (examBusy || !examFiles.length) return;
+
+  examBusy = true;
+  examGraded = false;
+  examQs = [];
+  examPicks = [];
+  examTitle = '';
+  $('examPaper').hidden = true;
+  $('examPaper').innerHTML = '';
+  $('examResult').hidden = true;
+  $('examResult').innerHTML = '';
+  $('examActions').hidden = true;
+  renderExamFiles();
+  setExamStatus('');
+
+  try {
+    var batches = await examBatches();
+    if (!batches.length) throw new Error('مفيش ملفات جاهزة للإرسال.');
+    var totalBytes = batches.reduce(function (n, b) {
+      return n + b.reduce(function (m, x) { return m + x.blob.size; }, 0);
+    }, 0);
+
+    var all = [];
+    var title = '';
+    for (var i = 0; i < batches.length; i++) {
+      var bytes = batches[i].reduce(function (m, x) { return m + x.blob.size; }, 0);
+      var share = batches.length === 1 ? examCount : Math.max(2, Math.round(examCount * bytes / totalBytes));
+      showOverlay(batches.length > 1
+        ? 'بنكتب الأسئلة (الجزء ' + arDigits(i + 1) + ' من ' + arDigits(batches.length) + ')…'
+        : 'بنكتب الأسئلة…');
+      await nextFrame();
+      var got = await requestExam(batches[i], share);
+      if (!title && got.title) title = got.title;
+      all = all.concat(got.questions || []);
+      await nextFrame();
+    }
+
+    examQs = pickExamQuestions(all, examKind, examCount);
+    if (!examQs.length) throw new Error('مفيش أسئلة رجعت من الملف. جرّب ملف تاني.');
+    examTitle = title || 'امتحان على المنهج';
+    examPicks = examQs.map(function () { return null; });
+    renderExamPaper();
+    setExamStatus('الامتحان جاهز — عدد الأسئلة: ' + arDigits(examQs.length) + '. حل الأول وبعدين اضغط «صحّح الامتحان».', 'ok');
+    $('examPaper').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) {
+    console.error(err);
+    setExamStatus((err && err.message) ? err.message : 'حصلت مشكلة. جرّب تاني.', 'err');
+  }
+
+  hideOverlay();
+  examBusy = false;
+  renderExamFiles();
+}
+
+function renderExamPaper() {
+  var wrap = $('examPaper');
+  wrap.innerHTML = '';
+  wrap.classList.remove('is-graded');
+
+  if (!examQs.length) {
+    wrap.hidden = true;
+    $('examActions').hidden = true;
+    return;
+  }
+
+  var h = document.createElement('h3');
+  h.className = 'exam-title';
+  h.textContent = examTitle;
+  wrap.appendChild(h);
+
+  examQs.forEach(function (q, i) {
+    var art = document.createElement('article');
+    art.className = 'ex-q';
+    art.id = 'exq-' + i;
+
+    var text = document.createElement('p');
+    text.className = 'ex-qtext';
+    var num = document.createElement('span');
+    num.className = 'ex-num';
+    num.textContent = arDigits(i + 1);
+    var label = document.createElement('span');
+    label.className = 'ex-qlabel';
+    label.textContent = q.q;
+    text.appendChild(num);
+    text.appendChild(label);
+    art.appendChild(text);
+
+    if (q.type === 'mcq') {
+      var opts = document.createElement('div');
+      opts.className = 'ex-opts';
+      (q.options || []).forEach(function (o, oi) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'ex-opt';
+        b.dataset.opt = String(oi);
+        var k = document.createElement('span');
+        k.className = 'ex-key';
+        k.textContent = OPT_KEYS[oi] || String(oi + 1);
+        var t = document.createElement('span');
+        t.className = 'ex-otext';
+        t.textContent = o;
+        b.appendChild(k);
+        b.appendChild(t);
+        b.addEventListener('click', function () { chooseExamOption(i, oi); });
+        opts.appendChild(b);
+      });
+      art.appendChild(opts);
+    } else {
+      var ta = document.createElement('textarea');
+      ta.className = 'ex-essay';
+      ta.dir = 'auto';
+      ta.rows = 4;
+      ta.placeholder = 'اكتب إجابتك هنا…';
+      ta.addEventListener('input', function () { if (!examGraded) examPicks[i] = ta.value; });
+      art.appendChild(ta);
+    }
+
+    var why = document.createElement('div');
+    why.className = 'ex-why';
+    why.hidden = true;
+    art.appendChild(why);
+
+    wrap.appendChild(art);
+  });
+
+  wrap.hidden = false;
+  $('examActions').hidden = false;
+  $('examGradeBtn').hidden = false;
+}
+
+function chooseExamOption(i, oi) {
+  if (examGraded) return;
+  examPicks[i] = oi;
+  var art = $('exq-' + i);
+  if (!art) return;
+  art.querySelectorAll('.ex-opt').forEach(function (b) {
+    b.classList.toggle('is-on', Number(b.dataset.opt) === oi);
+  });
+}
+
+function gradeExam() {
+  if (!examQs.length || examGraded) return;
+
+  var missing = 0;
+  var firstMissing = -1;
+  examQs.forEach(function (q, i) {
+    var p = examPicks[i];
+    var empty = q.type === 'mcq' ? (p === null || p === undefined) : !String(p || '').trim();
+    if (empty) { missing++; if (firstMissing < 0) firstMissing = i; }
+  });
+  if (missing) {
+    setExamStatus('لسه فيه ' + arDigits(missing) + ' أسئلة من غير إجابة. جاوبهم الأول عشان التصحيح يظهر.', 'err');
+    var el = $('exq-' + firstMissing);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+
+  examGraded = true;
+  $('examPaper').classList.add('is-graded');
+
+  var mcqTotal = 0;
+  var mcqRight = 0;
+  var essayTotal = 0;
+
+  examQs.forEach(function (q, i) {
+    var art = $('exq-' + i);
+    if (!art) return;
+    var why = art.querySelector('.ex-why');
+
+    if (q.type === 'mcq') {
+      mcqTotal++;
+      var pick = examPicks[i];
+      if (pick === q.answer) mcqRight++;
+      art.querySelectorAll('.ex-opt').forEach(function (b) {
+        var oi = Number(b.dataset.opt);
+        b.classList.remove('is-on');
+        if (oi === q.answer) b.classList.add('is-right');
+        else if (oi === pick) b.classList.add('is-wrong');
+      });
+      if (why) {
+        why.hidden = false;
+        why.textContent = (pick === q.answer ? 'صح ✓ ' : 'الإجابة الصح: ' + (OPT_KEYS[q.answer] || (q.answer + 1)) + '. ') + (q.why || '');
+      }
+    } else {
+      essayTotal++;
+      var ta = art.querySelector('.ex-essay');
+      if (ta) ta.readOnly = true;
+      if (why) {
+        why.hidden = false;
+        why.innerHTML = '';
+        var t1 = document.createElement('b');
+        t1.textContent = 'نموذج الإجابة: ';
+        var t2 = document.createElement('span');
+        t2.textContent = q.model || 'مفيش نموذج إجابة متاح للسؤال ده.';
+        why.appendChild(t1);
+        why.appendChild(t2);
+      }
+    }
+  });
+
+  var res = $('examResult');
+  res.innerHTML = '';
+  var score = document.createElement('p');
+  score.className = 'exam-score';
+  if (mcqTotal) {
+    var pct = Math.round(mcqRight / mcqTotal * 100);
+    score.textContent = 'نتيجتك: ' + arDigits(mcqRight) + ' من ' + arDigits(mcqTotal) + ' (' + arDigits(pct) + '%)';
+  } else {
+    score.textContent = 'الامتحان كله مقالي — قارن إجابتك بنموذج الإجابة تحت كل سؤال.';
+  }
+  res.appendChild(score);
+  if (essayTotal && mcqTotal) {
+    var note = document.createElement('p');
+    note.className = 'exam-note';
+    note.textContent = 'فيه ' + arDigits(essayTotal) + ' سؤال مقالي — نموذج الإجابة ظاهر تحت كل سؤال منهم.';
+    res.appendChild(note);
+  }
+  res.hidden = false;
+  $('examGradeBtn').hidden = true;
+  setExamStatus('تم التصحيح ✓', 'ok');
+  res.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+/* =====================================================================
+   9-ج) شات مع المساعد
+   الطالب بيكتب سؤاله، والصفحة بتبعت آخر الرسايل للـWorker اللي بيرد
+   من چيميناي. الشات بيتحفظ في المتصفح (localStorage) عشان ميطيرش لو
+   الصفحة اتقفلت، والشير بيبقى لينك شايل الشات نفسه مضغوط جواه — مفيش
+   سيرفر ومفيش تخزين ومفيش خدمة بفلوس.
+   ===================================================================== */
+var CHAT = {
+  endpoint: 'https://notes-summary.abdallahawd4.workers.dev/chat',
+  storageKey: 'notes-app.chat.v1',
+  maxSend: 24,           /* آخر كام رسالة بتتبعت للسيرفر */
+  maxInput: 2000,        /* أقصى طول للرسالة الواحدة */
+  shareMaxMsgs: 40,      /* أقصى عدد رسايل في لينك الشير */
+  shareMaxChars: 3600    /* أقصى طول للينك (بعض البرامج بتقطع اللينكات الطويلة) */
+};
+
+var chatMsgs = [];       /* [{r:'u'|'a', t:'', at:''}] */
+var chatBusy = false;
+var chatShared = null;   /* {m:[{r,t}]} لو الشاشة فاتحة شات مشترك (قراءة بس) */
+var chatNewArmed = false;
+var chatRetryable = false;
+
+/* ---------- تخزين محلي ---------- */
+function chatSave() {
+  try {
+    localStorage.setItem(CHAT.storageKey, JSON.stringify({ v: 1, m: chatMsgs.slice(-120) }));
+  } catch (e) { /* التخزين مقفول (تصفح خاص) — الشات بيفضل في الذاكرة بس */ }
+}
+
+function chatLoad() {
+  var raw = null;
+  try { raw = localStorage.getItem(CHAT.storageKey); } catch (e) { raw = null; }
+  if (!raw) return;
+  try {
+    var data = JSON.parse(raw);
+    var list = data && Array.isArray(data.m) ? data.m : [];
+    chatMsgs = list.map(function (m) {
+      return {
+        r: m && m.r === 'a' ? 'a' : 'u',
+        t: String(m && m.t || ''),
+        at: String(m && m.at || '')
+      };
+    }).filter(function (m) { return m.t; });
+  } catch (e) { chatMsgs = []; }
+}
+
+/* ---------- تشفير اللينك (ضغط + base64url) ---------- */
+function b64urlFromBytes(bytes) {
+  var bin = '';
+  var chunk = 0x8000;
+  for (var i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function bytesFromB64url(s) {
+  var b = String(s || '').replace(/-/g, '+').replace(/_/g, '/');
+  while (b.length % 4) b += '=';
+  var bin = atob(b);
+  var out = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function chatEncode(obj) {
+  var bytes = new TextEncoder().encode(JSON.stringify(obj));
+  if (typeof CompressionStream !== 'undefined') {
+    try {
+      var stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+      var packed = new Uint8Array(await new Response(stream).arrayBuffer());
+      return '1' + b64urlFromBytes(packed);
+    } catch (e) { /* من غير ضغط */ }
+  }
+  return '0' + b64urlFromBytes(bytes);
+}
+
+async function chatDecode(code) {
+  var flag = String(code || '').charAt(0);
+  var body = String(code || '').slice(1);
+  if (!body) throw new Error('لينك الشات فاضي.');
+  var bytes = bytesFromB64url(body);
+  if (flag === '1') {
+    if (typeof DecompressionStream === 'undefined') throw new Error('المتصفح ده مش بيفك لينك الشات.');
+    var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    var buf = await new Response(stream).arrayBuffer();
+    return JSON.parse(new TextDecoder().decode(new Uint8Array(buf)));
+  }
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+function chatShareParam() {
+  var h = location.hash || '';
+  var i = h.indexOf('?');
+  if (i < 0) return '';
+  var m = /(?:^|&)s=([^&]*)/.exec(h.slice(i + 1));
+  if (!m) return '';
+  try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+}
+
+function chatShareUrl(code) {
+  return location.origin + location.pathname + '#/chat?s=' + code;
+}
+
+/* ---------- رسم الشات ---------- */
+function setChatStatus(msg, kind) {
+  var el = $('chatStatus');
+  el.textContent = msg || '';
+  el.className = 'status' + (kind ? ' ' + kind : '');
+}
+
+function chatBubble(role, text) {
+  var row = document.createElement('div');
+  row.className = 'chat-row ' + (role === 'u' ? 'is-me' : 'is-bot');
+  var b = document.createElement('div');
+  b.className = 'chat-bubble';
+  b.textContent = text;
+  row.appendChild(b);
+  return row;
+}
+
+function chatRender() {
+  var log = $('chatLog');
+  log.innerHTML = '';
+
+  var list = chatShared ? chatShared.m : chatMsgs;
+  list.forEach(function (m) { log.appendChild(chatBubble(m.r, m.t)); });
+
+  if (chatBusy) {
+    var typing = document.createElement('div');
+    typing.className = 'chat-row is-bot';
+    var t = document.createElement('div');
+    t.className = 'chat-bubble chat-typing';
+    t.textContent = 'بيكتب…';
+    typing.appendChild(t);
+    log.appendChild(typing);
+  }
+
+  var empty = !list.length && !chatBusy;
+  $('chatSuggest').hidden = !empty || !!chatShared;
+  $('chatCompose').hidden = !!chatShared;
+  $('chatShared').hidden = !chatShared;
+  $('chatShareBtn').hidden = !!chatShared;
+  $('chatShareBtn').disabled = !chatMsgs.length;
+  $('chatNewBtn').disabled = chatShared ? false : !chatMsgs.length;
+
+  log.scrollTop = log.scrollHeight;
+}
+
+/* ---------- إرسال ---------- */
+function chatErrorText(response, data) {
+  var code = (data && data.code) || '';
+  if (code === 'limit' || response.status === 429) {
+    return 'الحد المجاني اليومي للمساعد خلص. بترجع تاني بكرة — الشات بتاعك محفوظ هنا.';
+  }
+  if (code === 'not_configured') return 'خدمة المساعد مش متظبّطة على السيرفر لسه.';
+  return (data && data.message) || 'حصلت مشكلة وانا بجيب الرد. جرّب تاني.';
+}
+
+async function chatAsk() {
+  if (chatBusy || !chatMsgs.length) return;
+  chatBusy = true;
+  chatRetryable = false;
+  $('chatRetryWrap').hidden = true;
+  setChatStatus('');
+  chatRender();
+
+  var history = chatMsgs.slice(-CHAT.maxSend).map(function (m) {
+    return { role: m.r === 'u' ? 'user' : 'model', text: m.t };
+  });
+
+  try {
+    var res;
+    try {
+      res = await fetch(CHAT.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: history })
+      });
+    } catch (e) {
+      throw new Error('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.');
+    }
+    var data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    if (!res.ok || !data || data.ok !== true) throw new Error(chatErrorText(res, data));
+    var reply = String(data.reply || '').trim();
+    if (!reply) throw new Error('وصل رد فاضي. جرّب تاني.');
+    chatMsgs.push({ r: 'a', t: reply, at: new Date().toISOString() });
+    chatSave();
+  } catch (err) {
+    console.error(err);
+    setChatStatus((err && err.message) ? err.message : 'حصلت مشكلة. جرّب تاني.', 'err');
+    chatRetryable = true;
+    $('chatRetryWrap').hidden = false;
+  }
+
+  chatBusy = false;
+  chatRender();
+}
+
+async function chatSendNow() {
+  if (chatBusy) return;
+  if (chatShared) {
+    setChatStatus('ده شات مشترك للقراءة. ابدأ شات جديد عندك عشان تسأل.', 'err');
+    return;
+  }
+  var input = $('chatInput');
+  var text = String(input.value || '').trim();
+  if (!text) return;
+  if (text.length > CHAT.maxInput) {
+    setChatStatus('الرسالة طويلة قوي — ' + arDigits(CHAT.maxInput) + ' حرف كحد أقصى.', 'err');
+    return;
+  }
+  input.value = '';
+  input.style.height = 'auto';
+  chatMsgs.push({ r: 'u', t: text, at: new Date().toISOString() });
+  chatSave();
+  await chatAsk();
+}
+
+/* ---------- الشير ---------- */
+async function chatBuildShare() {
+  if (!chatMsgs.length) return null;
+  var payload = {
+    v: 1,
+    m: chatMsgs.slice(-CHAT.shareMaxMsgs).map(function (m) { return [m.r, m.t]; })
+  };
+  var code = '';
+  var link = '';
+  for (var guard = 0; guard < 8; guard++) {
+    code = await chatEncode(payload);
+    link = chatShareUrl(code);
+    if (link.length <= CHAT.shareMaxChars || payload.m.length <= 2) break;
+    payload.m = payload.m.slice(-Math.max(2, Math.floor(payload.m.length * 0.65)));
+  }
+  return { link: link, count: payload.m.length, total: chatMsgs.length };
+}
+
+async function chatShareNow() {
+  if (!chatMsgs.length) { setChatStatus('مفيش رسايل تتشير لسه.', 'err'); return; }
+  var box = $('chatShareBox');
+  try {
+    var out = await chatBuildShare();
+    if (!out) return;
+    $('chatShareLink').value = out.link;
+    var info = 'اللينك فيه ' + arDigits(out.count) + ' رسالة';
+    if (out.count < out.total) info += ' من أصل ' + arDigits(out.total) + ' (آخر الرسايل) عشان اللينك ميطلعش طويل قوي';
+    info += '. لو الشات طويل جدًا، ابدأ شات جديد وانتقل للموضوع اللي عايز تشيره.';
+    $('chatShareInfo').textContent = info;
+    box.hidden = false;
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (navigator.share) $('chatNativeShareBtn').hidden = false;
+    setChatStatus('');
+  } catch (err) {
+    console.error(err);
+    setChatStatus('مش قادر أعمل لينك للشات. جرّب تاني.', 'err');
+  }
+}
+
+async function chatCopyLink() {
+  var ta = $('chatShareLink');
+  var link = ta.value;
+  if (!link) return;
+  var ok = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(link);
+      ok = true;
+    }
+  } catch (e) { ok = false; }
+  if (!ok) {
+    try {
+      ta.removeAttribute('readonly');
+      ta.select();
+      ta.setSelectionRange(0, link.length);
+      ok = document.execCommand('copy');
+      ta.setAttribute('readonly', 'readonly');
+    } catch (e) { ok = false; }
+  }
+  setChatStatus(ok ? 'اتنسخ ✓ ابعت اللينك لأي حد.' : 'مش قادر أنسخ تلقائيًا — اضغط على اللينك وانسخه بإيدك.', ok ? 'ok' : 'err');
+}
+
+async function chatNativeShare() {
+  var link = $('chatShareLink').value;
+  if (!link || !navigator.share) return;
+  try {
+    await navigator.share({ title: 'شات مذاكرة', text: 'شات مذاكرة من تطبيق مذكراتي', url: link });
+  } catch (e) { /* المستخدم قفل نافذة الشير */ }
+}
+
+function chatStartNew(force) {
+  if (!chatMsgs.length && !chatShared) return;
+  if (!force && !chatNewArmed) {
+    chatNewArmed = true;
+    $('chatNewBtn').textContent = 'متأكد؟ الشات هيتمسح';
+    setTimeout(function () {
+      chatNewArmed = false;
+      var b = $('chatNewBtn');
+      if (b) b.textContent = 'شات جديد';
+    }, 4000);
+    return;
+  }
+  chatNewArmed = false;
+  $('chatNewBtn').textContent = 'شات جديد';
+  chatMsgs = [];
+  chatShared = null;
+  chatSave();
+  $('chatShareBox').hidden = true;
+  setChatStatus('');
+  $('chatRetryWrap').hidden = true;
+  history.replaceState({ inApp: true, screen: 'chat' }, '', '#/chat');
+  chatRender();
+}
+
+/* ---------- فتح شات مشترك من لينك ---------- */
+async function chatOpenSharedFromHash() {
+  var code = chatShareParam();
+  if (!code) {
+    if (chatShared) { chatShared = null; chatRender(); }
+    return;
+  }
+  try {
+    var data = await chatDecode(code);
+    var list = data && Array.isArray(data.m) ? data.m : [];
+    var msgs = list.map(function (m) {
+      return { r: (m && m[0]) === 'a' ? 'a' : 'u', t: String((m && m[1]) || '') };
+    }).filter(function (m) { return m.t; });
+    if (!msgs.length) throw new Error('الشات المشترك فاضي.');
+    chatShared = { m: msgs };
+    setChatStatus('');
+  } catch (err) {
+    console.error(err);
+    chatShared = null;
+    setChatStatus('لينك الشات مش مقروء. اتأكد إن اللينك اتنسخ كامل وجرّب تاني.', 'err');
+  }
+  chatRender();
+}
+
+/* =====================================================================
+   9-د) حل امتحان جاهز
+   المستخدم بيرفع ورقة الامتحان (PDF أو صور) واختياري معاها المنهج،
+   والصفحة بتبعتهم للـWorker اللي بيخلي چيميناي يحل الأسئلة ويرجّعها
+   مرتّبة. مفيش توليد امتحان جديد هنا — إجابات على اللي في الملف بس.
+   ===================================================================== */
+var SOLVE = {
+  endpoint: 'https://notes-summary.abdallahawd4.workers.dev/solve',
+  maxMB: 60,
+  maxFiles: 20
+};
+var SOLVE_MAX_INPUT_BYTES = SOLVE.maxMB * SUM_MIB;
+
+var solveExamFiles = [];   /* {file, kind:'pdf'|'image'} */
+var solveCtxFiles = [];    /* ملفات المنهج (اختياري) */
+var solveBusy = false;
+var solveAnswers = [];
+
+function setSolveStatus(msg, kind) {
+  var el = $('solveStatus');
+  el.textContent = msg || '';
+  el.className = 'status' + (kind ? ' ' + kind : '');
+}
+
+function solveTotalBytes(list) {
+  return list.reduce(function (n, f) { return n + f.file.size; }, 0);
+}
+
+function renderSolveFiles() {
+  [['solveList', solveExamFiles], ['solveCtxList', solveCtxFiles]].forEach(function (pair) {
+    var ul = $(pair[0]);
+    var list = pair[1];
+    ul.innerHTML = '';
+    ul.hidden = list.length === 0;
+    list.forEach(function (f, i) {
+      var li = document.createElement('li');
+      var ic = document.createElement('span');
+      ic.className = 's-ico';
+      ic.textContent = f.kind === 'pdf' ? '📄' : '🖼️';
+      var nm = document.createElement('span');
+      nm.className = 's-name';
+      nm.textContent = f.file.name;
+      var sz = document.createElement('span');
+      sz.className = 's-size';
+      sz.textContent = fmtSize(f.file.size);
+      var x = document.createElement('button');
+      x.type = 'button';
+      x.className = 's-x';
+      x.textContent = '✕';
+      x.setAttribute('aria-label', 'شيل ' + f.file.name);
+      x.addEventListener('click', function () {
+        list.splice(i, 1);
+        renderSolveFiles();
+      });
+      li.appendChild(ic); li.appendChild(nm); li.appendChild(sz); li.appendChild(x);
+      ul.appendChild(li);
+    });
+  });
+  var btn = $('solveBtn');
+  btn.disabled = !solveExamFiles.length || solveBusy;
+  btn.textContent = solveBusy ? 'بنحل…' : 'حلّ الامتحان';
+}
+
+function addSolveFiles(fileList, target) {
+  var files = Array.prototype.slice.call(fileList || []);
+  if (!files.length || solveBusy) return;
+  var list = target === 'ctx' ? solveCtxFiles : solveExamFiles;
+  var other = target === 'ctx' ? solveExamFiles : solveCtxFiles;
+  var total = solveTotalBytes(list) + solveTotalBytes(other);
+  var msg = '';
+  files.forEach(function (f) {
+    var isPdf = /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name);
+    var isImg = /^image\//i.test(f.type);
+    if (!isPdf && !isImg) { msg = '"' + f.name + '" مش PDF ولا صورة.'; return; }
+    if (list.length + other.length >= SOLVE.maxFiles) { msg = 'عدد الملفات وصل الحد (' + SOLVE.maxFiles + ').'; return; }
+    if (total + f.size > SOLVE_MAX_INPUT_BYTES) { msg = 'الحجم الإجمالي أكبر من ' + SOLVE.maxMB + ' ميجا.'; return; }
+    total += f.size;
+    list.push({ file: f, kind: isPdf ? 'pdf' : 'image' });
+  });
+  renderSolveFiles();
+  setSolveStatus(msg, msg ? 'err' : '');
+}
+
+function solveErrorText(response, data) {
+  var code = (data && data.code) || '';
+  if (code === 'limit' || response.status === 429) {
+    return 'الحد المجاني اليومي خلص النهاردة. بترجع تاني بكرة — الملفات لسه هنا.';
+  }
+  if (code === 'too_big' || response.status === 413) {
+    return 'الملفات كبيرة على الإرسال. قلّل عدد الصور أو قسّم الـPDF.';
+  }
+  if (code === 'not_configured') return 'خدمة الحل مش متظبّطة على السيرفر لسه.';
+  return (data && data.message) || 'حصلت مشكلة وانا بحل الامتحان. جرّب تاني.';
+}
+
+async function requestSolve(items, contextItems) {
+  var payload = { files: [], context: [] };
+  for (var i = 0; i < items.length; i++) {
+    payload.files.push({ mime: items[i].mime, data: await fileToBase64(items[i].blob) });
+  }
+  for (var j = 0; j < (contextItems || []).length; j++) {
+    payload.context.push({ mime: contextItems[j].mime, data: await fileToBase64(contextItems[j].blob) });
+  }
+  var res;
+  try {
+    res = await fetch(SOLVE.endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+  } catch (e) {
+    throw new Error('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.');
+  }
+  var data = null;
+  try { data = await res.json(); } catch (e) { data = null; }
+  if (!res.ok || !data || data.ok !== true) throw new Error(solveErrorText(res, data));
+  return data.solved || { title: '', answers: [], note: '' };
+}
+
+/* بنجهّز الملفات في دفعات (نفس حد الإرسال الآمن بتاع التلخيص) */
+async function solveBatches(list) {
+  var batches = [];
+  var cur = [];
+  var curBytes = 0;
+  function flush() {
+    if (cur.length) { batches.push(cur); cur = []; curBytes = 0; }
+  }
+  for (var i = 0; i < list.length; i++) {
+    var sel = list[i];
+    if (sel.kind === 'pdf' && sel.file.size > SUM_CHUNK_BYTES) {
+      await flush();
+      await forEachPdfChunk(sel.file, async function (blob) {
+        batches.push([{ blob: blob, mime: 'application/pdf' }]);
+      });
+      continue;
+    }
+    var blob = sel.file;
+    var mime = 'application/pdf';
+    if (sel.kind === 'image') {
+      blob = await reencode(sel.file, 1600, 0.8);
+      mime = 'image/jpeg';
+    }
+    if (blob.size > SUM_CHUNK_BYTES) throw new Error('صورة أو صفحة كبيرة قوي على الإرسال. جرّب ملف أصغر.');
+    if (curBytes + blob.size > SUM_CHUNK_BYTES) flush();
+    cur.push({ blob: blob, mime: mime });
+    curBytes += blob.size;
+  }
+  flush();
+  return batches;
+}
+
+function renderSolveAnswers(title, answers, note) {
+  var wrap = $('solveResult');
+  wrap.innerHTML = '';
+  if (!answers.length) { wrap.hidden = true; return; }
+
+  var h = document.createElement('h3');
+  h.className = 'exam-title';
+  h.textContent = title || 'حل الامتحان';
+  wrap.appendChild(h);
+
+  answers.forEach(function (a, i) {
+    var art = document.createElement('article');
+    art.className = 'ex-q';
+
+    var q = document.createElement('p');
+    q.className = 'ex-qtext';
+    var num = document.createElement('span');
+    num.className = 'ex-num';
+    num.textContent = arDigits(i + 1);
+    var ql = document.createElement('span');
+    ql.className = 'ex-qlabel';
+    ql.textContent = a.q;
+    q.appendChild(num); q.appendChild(ql);
+    art.appendChild(q);
+
+    var ans = document.createElement('div');
+    ans.className = 'ex-answer';
+    ans.textContent = a.a;
+    art.appendChild(ans);
+
+    if (a.why) {
+      var why = document.createElement('div');
+      why.className = 'ex-why';
+      why.textContent = a.why;
+      art.appendChild(why);
+    }
+    wrap.appendChild(art);
+  });
+
+  if (note) {
+    var n = document.createElement('p');
+    n.className = 'sum-focus-hint';
+    n.textContent = 'ملاحظة: ' + note;
+    wrap.appendChild(n);
+  }
+  wrap.hidden = false;
+}
+
+async function solveNow() {
+  if (solveBusy || !solveExamFiles.length) return;
+  solveBusy = true;
+  solveAnswers = [];
+  $('solveResult').hidden = true;
+  $('solveResult').innerHTML = '';
+  renderSolveFiles();
+  setSolveStatus('');
+
+  try {
+    var batches = await solveBatches(solveExamFiles);
+    if (!batches.length) throw new Error('مفيش ملفات جاهزة للإرسال.');
+
+    var ctxItems = [];
+    if (solveCtxFiles.length) {
+      var ctxBatches = await solveBatches(solveCtxFiles);
+      ctxBatches.forEach(function (b) { ctxItems = ctxItems.concat(b); });
+    }
+
+    var all = [];
+    var title = '';
+    var note = '';
+    for (var i = 0; i < batches.length; i++) {
+      showOverlay(batches.length > 1
+        ? 'بنحل الامتحان (الجزء ' + arDigits(i + 1) + ' من ' + arDigits(batches.length) + ')…'
+        : 'بنحل الامتحان…');
+      await nextFrame();
+      var got = await requestSolve(batches[i], i === 0 ? ctxItems : []);
+      if (!title && got.title) title = got.title;
+      if (!note && got.note) note = got.note;
+      all = all.concat(got.answers || []);
+      await nextFrame();
+    }
+
+    if (!all.length) throw new Error('مفيش إجابات رجعت. جرّب ملف تاني.');
+    solveAnswers = all;
+    renderSolveAnswers(title, all, note);
+    setSolveStatus('تم ✓ ' + arDigits(all.length) + ' سؤال اتجاوبوا.' + (ctxItems.length ? '' : ' (الإجابات من غير المنهج — ضيفه لو عايزها مطابقة للمادة)'), 'ok');
+    $('solveResult').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) {
+    console.error(err);
+    setSolveStatus((err && err.message) ? err.message : 'حصلت مشكلة. جرّب تاني.', 'err');
+  }
+
+  hideOverlay();
+  solveBusy = false;
+  renderSolveFiles();
+}
+
+/* =====================================================================
    10) الشاشات والتنقل
    الشاشة الأولى فيها زرار لكل خاصية، وكل خاصية ليها شاشتها.
    التنقل بالـhash (#/photo، #/files، #/sum، #/zip) عشان زرار الرجوع
    بتاع الموبايل يرجع للشاشة الأولى، ومش يخرج من التطبيق وهو جوه خاصية.
    ===================================================================== */
 var NAV = {
-  names: ['home', 'photo', 'files', 'sum', 'zip'],
+  names: ['home', 'photo', 'files', 'sum', 'exam', 'solve', 'chat', 'zip'],
   titles: {
     home: 'مذكراتي',
     photo: 'صور ← PDF واحد',
     files: 'ملفات جوه نفس الـPDF',
     sum: 'لخّص المنهج',
+    exam: 'امتحنّي على المنهج',
+    solve: 'حلّ لي امتحان',
+    chat: 'اسأل المساعد',
     zip: 'اضغط PDF'
   },
   cur: 'home'
@@ -2813,8 +3795,14 @@ var NAV = {
 
 function navHash(name) { return name === 'home' ? '#/' : '#/' + name; }
 
+/* لينك الشاشة، مع الحفاظ على كود الشات المشترك لو موجود */
+function navHashFor(name, share) {
+  if (name === 'chat' && share) return '#/chat?s=' + encodeURIComponent(share);
+  return navHash(name);
+}
+
 function navScreenFromHash() {
-  var h = (location.hash || '').replace(/^#\/?/, '');
+  var h = (location.hash || '').replace(/^#\/?/, '').split('?')[0];
   return NAV.names.indexOf(h) > -1 ? h : 'home';
 }
 
@@ -2850,6 +3838,7 @@ function navApply(name) {
   });
   document.body.setAttribute('data-screen', name);
   if (name === 'photo' || name === 'files') navPlaceShared(name);
+  if (name === 'chat') chatOpenSharedFromHash();
   document.title = name === 'home'
     ? CONFIG.appName + ' — صور المحاضرات إلى PDF'
     : NAV.titles[name] + ' — ' + CONFIG.appName;
@@ -2876,10 +3865,11 @@ function navBack() {
 
 function initNav() {
   var first = navScreenFromHash();
+  var firstShare = first === 'chat' ? chatShareParam() : '';
   /* بنضمن إن تحت أي شاشة خاصية فيه دايمًا الشاشة الأولى،
      حتى لو التطبيق اتفتح على لينك لشاشة جوه. */
   history.replaceState({ inApp: true, screen: 'home' }, '', '#/');
-  if (first !== 'home') history.pushState({ inApp: true, screen: first }, '', navHash(first));
+  if (first !== 'home') history.pushState({ inApp: true, screen: first, share: firstShare }, '', navHashFor(first, firstShare));
 
   document.querySelectorAll('[data-go]').forEach(function (b) {
     b.addEventListener('click', function () { navGo(b.dataset.go); });
@@ -2891,8 +3881,9 @@ function initNav() {
   /* لو حد غيّر اللينك بإيده (#/zip مثلاً) أو رابط جوه الصفحة */
   window.addEventListener('hashchange', function () {
     var name = navScreenFromHash();
-    if (name === NAV.cur) return;
-    history.replaceState({ inApp: true, screen: name }, '', navHash(name));
+    var share = name === 'chat' ? chatShareParam() : '';
+    if (name === NAV.cur && !share) return;
+    history.replaceState({ inApp: true, screen: name, share: share }, '', navHashFor(name, share));
     navApply(name);
   });
 
@@ -2909,7 +3900,8 @@ function initNav() {
     var st = e.state;
     var known = st && st.inApp && NAV.names.indexOf(st.screen) > -1;
     var name = known ? st.screen : navScreenFromHash();
-    if (!known) history.replaceState({ inApp: true, screen: name }, '', navHash(name));
+    var share = known ? (st.share || '') : (name === 'chat' ? chatShareParam() : '');
+    if (!known) history.replaceState({ inApp: true, screen: name, share: share }, '', navHashFor(name, share));
     navApply(name);
   });
 
@@ -2988,6 +3980,74 @@ function init() {
   });
   $('sumBtn').addEventListener('click', summarizeNow);
   renderSum();
+
+  /* امتحان على المنهج */
+  $('pickExamPdf').addEventListener('change', function (e) {
+    addExamFiles(e.target.files);
+    e.target.value = '';
+  });
+  $('pickExamImg').addEventListener('change', function (e) {
+    addExamFiles(e.target.files);
+    e.target.value = '';
+  });
+  document.querySelectorAll('.q-btn[data-ek]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.q-btn[data-ek]').forEach(function (x) { x.classList.remove('is-on'); });
+      b.classList.add('is-on');
+      examKind = b.dataset.ek;
+      $('examKindHint').textContent = { mcq: 'اختيار من متعدد', essay: 'مقالي', mixed: 'ميكس' }[examKind];
+    });
+  });
+  document.querySelectorAll('.q-btn[data-en]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.q-btn[data-en]').forEach(function (x) { x.classList.remove('is-on'); });
+      b.classList.add('is-on');
+      examCount = parseInt(b.dataset.en, 10) || 10;
+      $('examCountHint').textContent = 'عدد الأسئلة: ' + arDigits(examCount);
+    });
+  });
+  $('examBtn').addEventListener('click', makeExam);
+  $('examGradeBtn').addEventListener('click', gradeExam);
+  $('examAgainBtn').addEventListener('click', makeExam);
+  renderExamFiles();
+
+  /* حل امتحان جاهز */
+  $('pickSolveExam').addEventListener('change', function (e) { addSolveFiles(e.target.files, 'exam'); e.target.value = ''; });
+  $('pickSolveImg').addEventListener('change', function (e) { addSolveFiles(e.target.files, 'exam'); e.target.value = ''; });
+  $('pickSolveCtx').addEventListener('change', function (e) { addSolveFiles(e.target.files, 'ctx'); e.target.value = ''; });
+  $('solveBtn').addEventListener('click', solveNow);
+  renderSolveFiles();
+
+  /* شات مع المساعد */
+  chatLoad();
+  $('chatSend').addEventListener('click', chatSendNow);
+  $('chatInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      chatSendNow();
+    }
+  });
+  $('chatInput').addEventListener('input', function () {
+    var t = $('chatInput');
+    t.style.height = 'auto';
+    t.style.height = Math.min(140, t.scrollHeight) + 'px';
+  });
+  document.querySelectorAll('#chatSuggest .chip').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (chatShared || chatBusy) return;
+      $('chatInput').value = b.dataset.say || b.textContent;
+      chatSendNow();
+    });
+  });
+  $('chatRetryBtn').addEventListener('click', function () {
+    if (chatRetryable) chatAsk();
+  });
+  $('chatShareBtn').addEventListener('click', chatShareNow);
+  $('chatCopyBtn').addEventListener('click', chatCopyLink);
+  $('chatNativeShareBtn').addEventListener('click', chatNativeShare);
+  $('chatNewBtn').addEventListener('click', function () { chatStartNew(false); });
+  $('chatStartMine').addEventListener('click', function () { chatStartNew(true); });
+  chatRender();
   render();
   if (!PDFLib) {
     setStatus('مكتبة الـPDF مش محمّلة. تأكد إن فولدر vendor موجود جانب الملفات.', 'err');
