@@ -2126,6 +2126,37 @@ function renderZipPick() {
   btn.textContent = zipBusy ? 'بنضغط…' : 'اضغط الملف';
 }
 
+/* صور من الكاميرا → PDF مؤقت → نفس مسار الضغط */
+async function zipFromImages(files) {
+  var list = Array.prototype.slice.call(files || []);
+  if (!list.length) return;
+  if (typeof PDFLib === 'undefined') {
+    setZipStatus('مكتبة الـPDF مش محمّلة. اتأكد إن فولدر vendor موجود.', 'err');
+    return;
+  }
+  setZipStatus('بنجهّز الصور في PDF…');
+  try {
+    var out = await PDFLib.PDFDocument.create();
+    for (var i = 0; i < list.length; i++) {
+      var jpeg = await reencode(list[i], 1600, 0.8);
+      var bytes = new Uint8Array(await jpeg.arrayBuffer());
+      var img = await out.embedJpg(bytes);
+      var w = img.width, h = img.height;
+      var sc = Math.min(595 / w, 842 / h, 1);
+      var page = out.addPage([w * sc, h * sc]);
+      page.drawImage(img, { x: 0, y: 0, width: w * sc, height: h * sc });
+    }
+    var pdfBytes = await out.save();
+    var name = 'صور-مضغوطة-' + new Date().toISOString().slice(0, 10) + '.pdf';
+    var f = new File([new Blob([pdfBytes], { type: 'application/pdf' })], name, { type: 'application/pdf' });
+    await chooseZipFile(f);
+    setZipStatus('جهّزت ' + arDigits(list.length) + ' صورة في PDF. دوس «اضغط الملف».');
+  } catch (e) {
+    console.error(e);
+    setZipStatus('مش قادر أجهّز الصور. جرّب تاني.', 'err');
+  }
+}
+
 /* اختيار الملف: بنعدّ الصفحات على طول عشان تظهر قبل ما يبدأ أي شغل */
 async function chooseZipFile(file) {
   $('zipResult').hidden = true;
@@ -4654,6 +4685,10 @@ function init() {
     chooseZipFile(e.target.files && e.target.files[0]);
     e.target.value = '';
   });
+  $('pickZipCam').addEventListener('change', function (e) {
+    zipFromImages(e.target.files);
+    e.target.value = '';
+  });
   document.querySelectorAll('.q-btn[data-z]').forEach(function (b) {
     b.addEventListener('click', function () {
       document.querySelectorAll('.q-btn[data-z]').forEach(function (x) { x.classList.remove('is-on'); });
@@ -4670,6 +4705,10 @@ function init() {
     e.target.value = '';
   });
   $('pickSumImg').addEventListener('change', function (e) {
+    addSumFiles(e.target.files);
+    e.target.value = '';
+  });
+  $('pickSumCam').addEventListener('change', function (e) {
     addSumFiles(e.target.files);
     e.target.value = '';
   });
@@ -4715,6 +4754,10 @@ function init() {
     addExamFiles(e.target.files);
     e.target.value = '';
   });
+  $('pickExamCam').addEventListener('change', function (e) {
+    addExamFiles(e.target.files);
+    e.target.value = '';
+  });
   document.querySelectorAll('.q-btn[data-ek]').forEach(function (b) {
     b.addEventListener('click', function () {
       document.querySelectorAll('.q-btn[data-ek]').forEach(function (x) { x.classList.remove('is-on'); });
@@ -4739,6 +4782,7 @@ function init() {
   /* حل امتحان جاهز */
   $('pickSolveExam').addEventListener('change', function (e) { addSolveFiles(e.target.files, 'exam'); e.target.value = ''; });
   $('pickSolveImg').addEventListener('change', function (e) { addSolveFiles(e.target.files, 'exam'); e.target.value = ''; });
+  $('pickSolveCam').addEventListener('change', function (e) { addSolveFiles(e.target.files, 'exam'); e.target.value = ''; });
   $('pickSolveCtx').addEventListener('change', function (e) { addSolveFiles(e.target.files, 'ctx'); e.target.value = ''; });
   $('solveBtn').addEventListener('click', solveNow);
   renderSolveFiles();
@@ -4791,6 +4835,10 @@ function init() {
   photoApplyNote();
   renderChatAtts();
   $('chatFiles').addEventListener('change', function (e) {
+    addChatAtts(e.target.files);
+    e.target.value = '';
+  });
+  $('chatCamInput').addEventListener('change', function (e) {
     addChatAtts(e.target.files);
     e.target.value = '';
   });
