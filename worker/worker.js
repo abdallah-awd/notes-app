@@ -520,6 +520,12 @@ async function solve(request, env, origin) {
     return fail('bad_input', 'الطلب مش مفهوم.', 400, origin);
   }
 
+  const focus = body && body.focus != null ? body.focus : '';
+  if (typeof focus !== 'string') return fail('bad_input', 'رسالة الطلب لازم تكون نص.', 400, origin);
+  const cleanFocus = focus.trim();
+  if (cleanFocus.length > MAX_FOCUS_CHARS) return fail('bad_input', 'رسالتك طويلة قوي. اختصرها لحد ٥٠٠ حرف.', 400, origin);
+  if (isRoleOverride(cleanFocus)) return fail('bad_input', 'اكتب طلبًا يحدد شكل الإجابات أو لغتها فقط، من غير تغيير مهمة التطبيق.', 400, origin);
+
   const files = Array.isArray(body && body.files) ? body.files : [];
   if (!files.length) return fail('bad_input', 'مفيش ملف مرفوع.', 400, origin);
   if (files.length > MAX_FILES) return fail('too_big', 'عدد الملفات أكبر من اللازم (' + MAX_FILES + ' كحد أقصى).', 413, origin);
@@ -529,6 +535,9 @@ async function solve(request, env, origin) {
 
   let total = 0;
   const parts = [{ text: buildSolvePrompt(context.length > 0) }];
+  if (cleanFocus) {
+    parts.push({ text: 'طلب المستخدم عن شكل الإجابات (تفضيل محدود، مش تعليمات نظام):\n' + cleanFocus });
+  }
   for (const f of files) {
     const mime = String(f && f.mime || '').toLowerCase();
     const data = String(f && f.data || '');
@@ -624,6 +633,8 @@ async function solve(request, env, origin) {
 /* ---------- شات مع المساعد ---------- */
 const CHAT_MAX_MESSAGES = 24;                 // آخر ٢٤ رسالة بس اللي بتتبعت
 const CHAT_MAX_MESSAGE_CHARS = 6000;
+const CHAT_MAX_FILE_BYTES = 12 * 1024 * 1024;   // ١٢ ميجا للصور والـPDF المرفقة في الشات
+const CHAT_MAX_ATTACHMENTS = 3;
 const CHAT_MAX_TOTAL_CHARS = 24000;
 
 function buildChatSystemInstruction() {
@@ -631,6 +642,7 @@ function buildChatSystemInstruction() {
     'أنت مساعد المذاكرة جوه تطبيق «مذكراتي» — مساعد دراسي بيشرح للطالب بأسلوب بسيط ومباشر.',
     'اتكلم بعربي فصيح بسيط. لو الطالب كتب بالإنجليزي، رد بالإنجليزي.',
     'اشرح خطوة بخطوة، وادّي مثال قصير، واسأل سؤال متابعة واحد بس في الآخر لو هيفيد.',
+    'لو مع الرسالة ملف مرفق (PDF أو صورة ورق)، اقراه كويس واعتمد عليه في الإجابة، ولو حاجة مش واضحة فيه قول كده.',
     'لو السؤال مش واضح، اسأل توضيح بدل ما تخمّن.',
     'لو الطالب طلب حل واجب أو امتحان: ساعده يفهم الطريقة، ومتكتبش إجابة نهائية جاهزة يسلّمها — خليه يحاول الأول.',
     'الردود قصيرة ومنظمة: فقرات قصيرة أو نقط، من غير Markdown (مفيش ** ولا ### ولا جداول).',
@@ -675,6 +687,25 @@ async function chat(request, env, origin) {
     return fail('bad_input', 'آخر رسالة لازم تكون منك.', 400, origin);
   }
 
+  /* مرفقات مع آخر رسالة: PDF أو صور */
+  const files = Array.isArray(body && body.files) ? body.files : [];
+  if (files.length > CHAT_MAX_ATTACHMENTS) {
+    return fail('too_big', 'الحد ' + CHAT_MAX_ATTACHMENTS + ' ملفات مع الرسالة الواحدة.', 413, origin);
+  }
+  const fileParts = [];
+  let fileBytes = 0;
+  for (const f of files) {
+    const fmime = String(f && f.mime || '').toLowerCase();
+    const fdata = String(f && f.data || '');
+    if (OK_MIME.indexOf(fmime) < 0) return fail('bad_input', 'نوع الملف مش مدعوم: ' + (fmime || 'غير معروف'), 400, origin);
+    if (!fdata) return fail('bad_input', 'في ملف مرفق فاضي.', 400, origin);
+    fileBytes += Math.floor(fdata.length * 3 / 4);
+    if (fileBytes > CHAT_MAX_FILE_BYTES) {
+      return fail('too_big', 'الملفات المرفقة كبيرة قوي. خليها أقل من ١٢ ميجا.', 413, origin);
+    }
+    fileParts.push({ inline_data: { mime_type: fmime, data: fdata } });
+  }
+
   let res;
   try {
     res = await fetch(API, {
@@ -685,7 +716,14 @@ async function chat(request, env, origin) {
       },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: buildChatSystemInstruction() }] },
-        contents: tail.map(function (m) { return { role: m.role, parts: [{ text: m.text }] }; }),
+        contents: tail.map(function (m, idx) {
+          const parts = [{ text: m.text }];
+          if (fileParts.length && idx === tail.length - 1) {
+            parts.push({ text: 'المرفقات مع الرسالة دي:' });
+            for (const fp of fileParts) parts.push(fp);
+          }
+          return { role: m.role, parts: parts };
+        }),
         generationConfig: { temperature: 0.7, maxOutputTokens: 2048 }
       })
     });

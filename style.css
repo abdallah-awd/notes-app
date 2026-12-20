@@ -678,3 +678,30 @@ body.chat-open{overflow:hidden}
 }
 .rec-btn.send{background:var(--g-exam);border-color:transparent;color:#04211d}
 .rec-btn.cancel{color:var(--danger);border-color:rgba(255,143,163,.5)}
+
+/* ===== رسالة حرة مع كل أداة + مرفقات الشات ===== */
+.req-note{margin:14px 0 4px}
+.req-note textarea{min-height:62px}
+.req-hint{opacity:.85}
+
+.chat-attach{cursor:pointer}
+.chat-att-list{
+  list-style:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px;
+}
+.chat-att-list[hidden]{display:none}
+.chat-att{
+  display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:12px;
+  border:1.5px solid var(--line);background:rgba(255,255,255,.06);font-size:12.5px;
+}
+.chat-att-ico{flex:0 0 auto}
+.chat-att-name{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.chat-att-size{flex:0 0 auto;color:var(--muted);font-size:11px}
+.chat-att-x{
+  flex:0 0 auto;width:26px;height:26px;border-radius:50%;border:1.5px solid var(--line);
+  background:rgba(255,255,255,.06);color:var(--danger);font-size:12px;cursor:pointer;
+}
+.chat-bubble-att{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chat-att-chip{
+  font-size:11.5px;padding:3px 8px;border-radius:999px;
+  background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);color:inherit;
+}

@@ -2901,7 +2901,7 @@ async function requestExam(items, count) {
     res = await fetch(EXAM.endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ files: payload, count: count, kind: examKind })
+      body: JSON.stringify({ files: payload, count: count, kind: examKind, focus: noteGet('exam') })
     });
   } catch (e) {
     throw new Error('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.');
@@ -3402,12 +3402,23 @@ function setChatStatus(msg, kind) {
   el.className = 'status' + (kind ? ' ' + kind : '');
 }
 
-function chatBubble(role, text, key) {
+function chatBubble(role, text, key, att) {
   var row = document.createElement('div');
   row.className = 'chat-row ' + (role === 'u' ? 'is-me' : 'is-bot');
   var b = document.createElement('div');
   b.className = 'chat-bubble';
   b.textContent = text;
+  if (att && att.length) {
+    var box = document.createElement('div');
+    box.className = 'chat-bubble-att';
+    att.forEach(function (a) {
+      var chip = document.createElement('span');
+      chip.className = 'chat-att-chip';
+      chip.textContent = (a.k === 'pdf' ? '📄 ' : '🖼️ ') + a.n;
+      box.appendChild(chip);
+    });
+    b.appendChild(box);
+  }
   row.appendChild(b);
 
   /* كل رد من المساعد جنبه زرار يسمعه */
@@ -3430,7 +3441,7 @@ function chatRender() {
   var list = chatShared ? chatShared.m : chatMsgs;
   list.forEach(function (m, i) {
     var key = (chatShared ? 's' : 'm') + i;
-    log.appendChild(chatBubble(m.r, m.t, key));
+    log.appendChild(chatBubble(m.r, m.t, key, m.att));
   });
 
   if (chatBusy) {
@@ -3482,7 +3493,9 @@ async function chatAsk() {
       res = await fetch(CHAT.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: history })
+        body: JSON.stringify(chatLastFiles && chatLastFiles.length
+          ? { messages: history, files: chatLastFiles.map(function (f) { return { mime: f.mime, data: f.data }; }) }
+          : { messages: history })
       });
     } catch (e) {
       throw new Error('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.');
@@ -3514,14 +3527,31 @@ async function chatSendNow() {
   }
   var input = $('chatInput');
   var text = String(input.value || '').trim();
+  if (!text && chatAtts.length) text = 'اقرا الملف المرفق ده ولخّصلي أهم اللي فيه، وبعدين اسألني لو محتاج توضيح.';
   if (!text) return;
   if (text.length > CHAT.maxInput) {
     setChatStatus('الرسالة طويلة قوي — ' + arDigits(CHAT.maxInput) + ' حرف كحد أقصى.', 'err');
     return;
   }
+  var files = [];
+  if (chatAtts.length) {
+    try {
+      files = await chatAttsPayload();
+    } catch (e) {
+      setChatStatus('مش قادر أقرا المرفق. جرّب ملف تاني.', 'err');
+      return;
+    }
+  }
   input.value = '';
   input.style.height = 'auto';
-  chatMsgs.push({ r: 'u', t: text, at: new Date().toISOString() });
+  var msg = { r: 'u', t: text, at: new Date().toISOString() };
+  if (chatAtts.length) {
+    msg.att = chatAtts.map(function (a) { return { n: a.file.name, k: a.kind }; });
+    chatLastFiles = files;
+  }
+  chatMsgs.push(msg);
+  chatAtts = [];
+  renderChatAtts();
   chatSave();
   await chatAsk();
 }
@@ -3740,7 +3770,7 @@ function solveErrorText(response, data) {
 }
 
 async function requestSolve(items, contextItems) {
-  var payload = { files: [], context: [] };
+  var payload = { files: [], context: [], focus: noteGet('solve') };
   for (var i = 0; i < items.length; i++) {
     payload.files.push({ mime: items[i].mime, data: await fileToBase64(items[i].blob) });
   }
@@ -4275,6 +4305,167 @@ async function recHandleStop() {
   chatRender();
 }
 
+
+/* =====================================================================
+   9-و) رسالة حرة مع كل أداة (اختياري)
+   كل شاشة فيها خانة «رسالة» المستخدم يكتب فيها طلبه: «عايز الأسئلة
+   بالعربي»، «ركّز على الفصل التاني»، «خلّيه صعب». النص بيتحفظ في
+   المتصفح (localStorage) فبيرجع زي ما هو لو رجع للشاشة، وبيتبعت مع
+   الملفات للـWorker اللي بيوجّه النتيجة بيه.
+   في الضغط والصور الأداة محلية (مفيش موديل)، فبنفهم منها طلبين بس:
+   أصغر/أوضح للضغط، وأبيض وأسود/ألوان للصور.
+   ===================================================================== */
+var NOTES = { prefix: 'notes-app.note.' };
+
+function noteEl(name) {
+  return document.querySelector('[data-note="' + name + '"]');
+}
+
+function noteGet(name) {
+  var el = noteEl(name);
+  return el ? String(el.value || '').trim() : '';
+}
+
+function noteSave(name, val) {
+  try {
+    if (val) localStorage.setItem(NOTES.prefix + name, val);
+    else localStorage.removeItem(NOTES.prefix + name);
+  } catch (e) { }
+}
+
+function noteLoadAll() {
+  document.querySelectorAll('[data-note]').forEach(function (el) {
+    var v = null;
+    try { v = localStorage.getItem(NOTES.prefix + el.dataset.note); } catch (e) { v = null; }
+    if (v) el.value = v;
+  });
+}
+
+function noteBindAll() {
+  document.querySelectorAll('[data-note]').forEach(function (el) {
+    el.addEventListener('input', function () {
+      noteSave(el.dataset.note, el.value.trim());
+      if (el.dataset.note === 'zip') zipApplyNote();
+      if (el.dataset.note === 'photo') photoApplyNote();
+    });
+    el.addEventListener('change', function () {
+      if (el.dataset.note === 'zip') zipApplyNote();
+      if (el.dataset.note === 'photo') photoApplyNote();
+    });
+  });
+}
+
+/* طلب الضغط: بنفهم «أصغر» و«أوضح» بس، وأي حاجة تانية بنسيبها على اختيار المستخدم */
+function zipApplyNote() {
+  var t = noteGet('zip');
+  if (!t) return false;
+  var small = /(اصغر|أصغر|صغير|صغّر|صغر|مساحة|وفر|اقل|أقل|اقوى|أقوى|قوي)/.test(t);
+  var clear = /(اوضح|أوضح|وضوح|جودة|جودته|واضح|خفيف|مش مهم الحجم)/.test(t);
+  var next = null;
+  if (small && !clear) next = 'strong';
+  else if (clear && !small) next = 'light';
+  if (!next || next === zipLevel) return false;
+  zipLevel = next;
+  document.querySelectorAll('#s-zip [data-z]').forEach(function (b) {
+    b.classList.toggle('is-on', b.dataset.z === zipLevel);
+  });
+  var hint = $('zipLevelHint');
+  if (hint) hint.textContent = ZIPQ[zipLevel].note + ' (من رسالتك)';
+  return true;
+}
+
+/* طلب الصور: بنفهم «أبيض وأسود» و«ألوان» بس */
+function photoApplyNote() {
+  var t = noteGet('photo');
+  if (!t) return false;
+  var color = /(الوان|ألوان|ملون|الوانه|كولور)/.test(t);
+  var bw = /(ابيض|أبيض|اسود|أسود|رمادي|باهت)/.test(t);
+  var next = null;
+  if (color && !bw) next = 'color';
+  else if (bw && !color) next = 'clean';
+  if (!next || next === mode) return false;
+  mode = next;
+  document.querySelectorAll('#s-photo .mode-btn').forEach(function (b) {
+    b.classList.toggle('is-on', b.dataset.mode === mode);
+  });
+  try { render(); } catch (e) { }
+  return true;
+}
+
+/* ---------- مرفقات الشات (PDF وصور) ---------- */
+var chatAtts = [];        /* المرفقات المختارة قبل الإرسال */
+var chatLastFiles = null; /* مرفقات آخر رسالة، عشان أسئلة المتابعة */
+var CHAT_ATT = { maxFiles: 3, maxEachBytes: 6 * 1024 * 1024, maxTotalBytes: 10 * 1024 * 1024 };
+
+function chatAttSizeText(n) {
+  return fmtSize(n);
+}
+
+function renderChatAtts() {
+  var ul = $('chatAttList');
+  if (!ul) return;
+  ul.innerHTML = '';
+  ul.hidden = chatAtts.length === 0;
+  chatAtts.forEach(function (a, i) {
+    var li = document.createElement('li');
+    li.className = 'chat-att';
+    var ic = document.createElement('span');
+    ic.className = 'chat-att-ico';
+    ic.textContent = a.kind === 'pdf' ? '📄' : '🖼️';
+    var nm = document.createElement('span');
+    nm.className = 'chat-att-name';
+    nm.textContent = a.file.name;
+    var sz = document.createElement('span');
+    sz.className = 'chat-att-size';
+    sz.textContent = chatAttSizeText(a.file.size);
+    var x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'chat-att-x';
+    x.setAttribute('aria-label', 'شيل ' + a.file.name);
+    x.textContent = '✕';
+    x.addEventListener('click', function () {
+      chatAtts.splice(i, 1);
+      renderChatAtts();
+    });
+    li.appendChild(ic); li.appendChild(nm); li.appendChild(sz); li.appendChild(x);
+    ul.appendChild(li);
+  });
+}
+
+function addChatAtts(fileList) {
+  var files = Array.prototype.slice.call(fileList || []);
+  if (!files.length) return;
+  var msg = '';
+  var total = chatAtts.reduce(function (n, a) { return n + a.file.size; }, 0);
+  files.forEach(function (f) {
+    var isPdf = /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name);
+    var isImg = /^image\//i.test(f.type);
+    if (!isPdf && !isImg) { msg = '"' + f.name + '" مش PDF ولا صورة.'; return; }
+    if (chatAtts.length >= CHAT_ATT.maxFiles) { msg = 'الحد ' + arDigits(CHAT_ATT.maxFiles) + ' ملفات مع الرسالة الواحدة.'; return; }
+    if (isPdf && f.size > CHAT_ATT.maxEachBytes) { msg = 'الـPDF ده كبير (' + fmtSize(f.size) + '). خليه أقل من ٦ ميجا.'; return; }
+    if (total + f.size > CHAT_ATT.maxTotalBytes) { msg = 'حجم المرفقات أكبر من ١٠ ميجا. شيل ملف أو صغّره.'; return; }
+    total += f.size;
+    chatAtts.push({ file: f, kind: isPdf ? 'pdf' : 'img' });
+  });
+  renderChatAtts();
+  setChatStatus(msg, msg ? 'err' : '');
+}
+
+async function chatAttsPayload() {
+  var out = [];
+  for (var i = 0; i < chatAtts.length; i++) {
+    var a = chatAtts[i];
+    var blob = a.file;
+    var mime = 'application/pdf';
+    if (a.kind === 'img') {
+      blob = await reencode(a.file, 1600, 0.8);
+      mime = 'image/jpeg';
+    }
+    out.push({ mime: mime, data: await fileToBase64(blob), name: a.file.name, kind: a.kind });
+  }
+  return out;
+}
+
 /* =====================================================================
    10) الشاشات والتنقل
    الشاشة الأولى فيها زرار لكل خاصية، وكل خاصية ليها شاشتها.
@@ -4594,6 +4785,15 @@ function init() {
   $('chatNativeShareBtn').addEventListener('click', chatNativeShare);
   $('chatNewBtn').addEventListener('click', function () { chatStartNew(false); });
   $('chatStartMine').addEventListener('click', function () { chatStartNew(true); });
+  noteLoadAll();
+  noteBindAll();
+  zipApplyNote();
+  photoApplyNote();
+  renderChatAtts();
+  $('chatFiles').addEventListener('change', function (e) {
+    addChatAtts(e.target.files);
+    e.target.value = '';
+  });
   chatVoiceLoad();
   chatVoiceToggleUi();
   $('chatVoiceToggle').addEventListener('click', chatVoiceToggle);

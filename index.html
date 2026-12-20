@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="مذكراتي">
 <title>مذكراتي — صور المحاضرات إلى PDF</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2314e0c0'/%3E%3Cstop offset='1' stop-color='%237c5cff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='15' fill='url(%23g)'/%3E%3Cpath d='M18 24h8l3-5h9l3 5h5v22H18z' fill='none' stroke='%230a0f2c' stroke-width='4'/%3E%3Ccircle cx='32' cy='35' r='6' fill='none' stroke='%230a0f2c' stroke-width='4'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=20261220j">
+<link rel="stylesheet" href="style.css?v=20261220k">
 </head>
 <body>
 
@@ -100,6 +100,13 @@
       </button>
     </section>
 
+      <div class="sum-focus req-note">
+        <label for="photoNote">رسالة مع الصور <span>(اختياري)</span></label>
+        <textarea id="photoNote" dir="auto" rows="2" maxlength="300" data-note="photo"
+          placeholder="مثال: أبيض وأسود، أو سيب الألوان"></textarea>
+        <p class="sum-focus-hint req-hint">التطبيق بيفهم هنا: «أبيض وأسود» أو «ألوان». لو كتبت حاجة تانية هيقولك إنه مش فاهمها ويسيب الوضع اللي انت مختاره.</p>
+      </div>
+
     <section class="add-row one">
       <button id="camBtn" class="big-btn primary" type="button">
         <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.5h3l1.5-2h9L18 8.5h3v10H3z"/><circle cx="12" cy="13.5" r="3.4"/></svg></span>
@@ -178,7 +185,7 @@
 
       <div class="sum-focus">
         <label for="sumFocus">تحب الملخص يركّز على إيه؟ <span>(اختياري)</span></label>
-        <textarea id="sumFocus" dir="auto" rows="3" maxlength="500"
+        <textarea id="sumFocus" dir="auto" rows="3" maxlength="500" data-note="sum"
           placeholder="مثال: ركّز على التعريفات، أو اكتب الملخص بالإنجليزي"></textarea>
         <p class="sum-focus-hint">اكتب طلبك عن محتوى الملخص أو لغته. التطبيق هيفضل يلخّص الملفات اللي رفعتها.</p>
       </div>
@@ -256,6 +263,13 @@
 
       <ul id="examList" class="sum-list" hidden></ul>
       <p class="sum-focus-hint sum-size-hint">الحد الأقصى ٦٠ ميجا إجماليًا في المرة. الملفات الكبيرة بتتقسم تلقائيًا والأسئلة بتتجمع من كل الأجزاء.</p>
+
+      <div class="sum-focus req-note">
+        <label for="examNote">رسالة مع الامتحان <span>(اختياري)</span></label>
+        <textarea id="examNote" dir="auto" rows="2" maxlength="300" data-note="exam"
+          placeholder="مثال: الأسئلة بالعربي، ركّز على الفصل التاني، خلّي الامتحان صعب"></textarea>
+        <p class="sum-focus-hint req-hint">الرسالة بتتبعت مع ملف المنهج وبتوجّه الأسئلة. سيبها فاضية والتطبيق بيعمل الامتحان عادي.</p>
+      </div>
 
       <div class="quality exam-kind">
         <div class="q-head">
@@ -336,6 +350,13 @@
 
       <ul id="solveCtxList" class="sum-list" hidden></ul>
 
+      <div class="sum-focus req-note">
+        <label for="solveNote">رسالة مع الحل <span>(اختياري)</span></label>
+        <textarea id="solveNote" dir="auto" rows="2" maxlength="300" data-note="solve"
+          placeholder="مثال: اكتب الإجابات بالعربي، اختصر، ركّز على التعريفات"></textarea>
+        <p class="sum-focus-hint req-hint">الرسالة بتتبعت مع ورقة الامتحان وبتوجّه الإجابات. سيبها فاضية والتطبيق بيحل عادي.</p>
+      </div>
+
       <button id="solveBtn" class="big-btn build" type="button" disabled>حلّ الامتحان</button>
       <p id="solveStatus" class="status" role="status" aria-live="polite"></p>
 
@@ -365,6 +386,13 @@
       </div>
 
       <p id="zipFile" class="zip-file" hidden></p>
+
+      <div class="sum-focus req-note">
+        <label for="zipNote">رسالة مع الضغط <span>(اختياري)</span></label>
+        <textarea id="zipNote" dir="auto" rows="2" maxlength="300" data-note="zip"
+          placeholder="مثال: أصغر حجم ممكن، أو خلّيه أوضح"></textarea>
+        <p class="sum-focus-hint req-hint">التطبيق بيفهم هنا طلبين: «أصغر حجم» أو «أوضح». لو كتبت حاجة تانية هيقولك إنه مش فاهمها ويسيب المستوى اللي انت مختاره.</p>
+      </div>
 
       <div class="quality zip-level">
         <div class="q-head">
@@ -418,7 +446,13 @@
         <button class="chip" type="button" data-say="اعمللي خطة مراجعة ليلة الامتحان">خطة مراجعة</button>
       </div>
 
+      <ul id="chatAttList" class="chat-att-list" hidden></ul>
+
       <div id="chatCompose" class="chat-compose">
+        <label id="chatAttach" class="chat-mic chat-attach" for="chatFiles" aria-label="ارفع PDF أو صورة" title="ارفق PDF أو صورة">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5 12.4 20a5.5 5.5 0 0 1-7.8-7.8l8.9-8.9a3.7 3.7 0 0 1 5.2 5.2l-8.8 8.8a1.9 1.9 0 0 1-2.6-2.6l8-8"/></svg>
+        </label>
+        <input id="chatFiles" type="file" accept="application/pdf,.pdf,image/*" multiple hidden>
         <button id="chatMic" class="chat-mic" type="button" aria-label="ابعت رسالة صوتية" title="رسالة صوتية">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3"/><path d="M9 21h6"/></svg>
         </button>
@@ -530,6 +564,6 @@
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="vendor/pdf.min.js"></script>
-<script src="app.js?v=20261220j"></script>
+<script src="app.js?v=20261220k"></script>
 </body>
 </html>
