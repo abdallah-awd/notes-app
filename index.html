@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="مذكراتي">
 <title>مذكراتي — صور المحاضرات إلى PDF</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2314e0c0'/%3E%3Cstop offset='1' stop-color='%237c5cff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='15' fill='url(%23g)'/%3E%3Cpath d='M18 24h8l3-5h9l3 5h5v22H18z' fill='none' stroke='%230a0f2c' stroke-width='4'/%3E%3Ccircle cx='32' cy='35' r='6' fill='none' stroke='%230a0f2c' stroke-width='4'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=20261220h">
+<link rel="stylesheet" href="style.css?v=20261220j">
 </head>
 <body>
 
@@ -197,6 +197,34 @@
 
       <button id="sumBtn" class="big-btn build" type="button" disabled>لخّص دلوقتي</button>
       <p id="sumStatus" class="status" role="status" aria-live="polite"></p>
+
+      <!-- اسمع الملخص: قراءة صوتية من المتصفح نفسه (Web Speech API) -->
+      <div id="sumVoice" class="voice" hidden>
+        <div class="voice-head">
+          <span class="voice-title">اسمع الملخص</span>
+          <span id="voiceInfo" class="voice-info"></span>
+        </div>
+        <div class="voice-btns">
+          <button id="voicePlay" class="voice-btn primary" type="button">
+            <span class="v-ico" aria-hidden="true">▶</span><span id="voicePlayLabel">شغّل الصوت</span>
+          </button>
+          <button id="voiceStop" class="voice-btn" type="button" disabled>
+            <span class="v-ico" aria-hidden="true">■</span><span>إيقاف</span>
+          </button>
+        </div>
+        <div class="quality voice-speed">
+          <div class="q-head">
+            <span class="q-title">سرعة القراءة</span>
+            <span id="voiceSpeedHint" class="q-size">عادية</span>
+          </div>
+          <div class="q-btns">
+            <button class="q-btn" data-vs="0.85" type="button"><b>هادي</b><span>أبطأ</span></button>
+            <button class="q-btn is-on" data-vs="1" type="button"><b>عادي</b><span>طبيعي</span></button>
+            <button class="q-btn" data-vs="1.3" type="button"><b>سريع</b><span>مراجعة</span></button>
+          </div>
+        </div>
+        <p id="voiceNote" class="voice-note"></p>
+      </div>
     </section>
   </section>
 
@@ -372,6 +400,7 @@
     <div class="chat-grip" aria-hidden="true"></div>
     <div class="chat-panel-head">
       <h2 class="chat-panel-title">اسأل المساعد</h2>
+      <button id="chatVoiceToggle" class="chat-voice-toggle" type="button">🔈 ردود صوتية: مقفولة</button>
       <button id="chatClose" class="chat-close" type="button" aria-label="اقفل الشات">✕</button>
     </div>
     <div class="chat-panel-body">
@@ -390,9 +419,20 @@
       </div>
 
       <div id="chatCompose" class="chat-compose">
+        <button id="chatMic" class="chat-mic" type="button" aria-label="ابعت رسالة صوتية" title="رسالة صوتية">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3"/><path d="M9 21h6"/></svg>
+        </button>
         <textarea id="chatInput" class="chat-input" dir="auto" rows="1" maxlength="2000"
           placeholder="اكتب سؤالك…"></textarea>
         <button id="chatSend" class="chat-send" type="button">إرسال</button>
+      </div>
+
+      <div id="chatRec" class="chat-rec" hidden>
+        <span class="rec-dot" aria-hidden="true"></span>
+        <span id="chatRecTime" class="rec-time">٠:٠٠</span>
+        <span class="rec-hint">بنسجّل… دوس ابعت لما تخلص</span>
+        <button id="chatRecCancel" class="rec-btn cancel" type="button">إلغاء</button>
+        <button id="chatRecSend" class="rec-btn send" type="button">ابعت</button>
       </div>
 
       <p id="chatStatus" class="status" role="status" aria-live="polite"></p>
@@ -490,6 +530,6 @@
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="vendor/pdf.min.js"></script>
-<script src="app.js?v=20261220h"></script>
+<script src="app.js?v=20261220j"></script>
 </body>
 </html>

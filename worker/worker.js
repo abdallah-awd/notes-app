@@ -10,6 +10,7 @@
      POST /summarize   → { files:[{mime, data}], length:'short'|'medium'|'long' }
      POST /exam        → { files:[{mime, data}], count:10, kind:'mcq'|'essay'|'mixed' }
      POST /chat        → { messages:[{role:'user'|'model', text:'...'}] }
+     POST /transcribe  → { audio:'base64', mime:'audio/wav' }  (تفريغ رسالة صوتية لنص)
      POST /solve       → { files:[{mime, data}], context:[{mime, data}] }
                           files = ورقة الامتحان، context = المنهج (اختياري)
 
@@ -366,6 +367,82 @@ async function exam(request, env, origin) {
     dropped: cleanedExam.dropped,
     truncated: !!(cand && cand.finishReason === 'MAX_TOKENS')
   }, 200, origin);
+}
+
+/* ---------- تفريغ رسالة صوتية ---------- */
+const AUDIO_MIME = ['audio/wav', 'audio/x-wav', 'audio/mp3', 'audio/mpeg', 'audio/aiff', 'audio/aac', 'audio/ogg', 'audio/flac', 'audio/webm', 'audio/mp4'];
+const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
+
+async function transcribe(request, env, origin) {
+  if (!env.GEMINI_API_KEY) {
+    return fail('not_configured', 'الخدمة مش متظبّطة على السيرفر لسه (المفتاح مش موجود).', 503, origin);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch (e) {
+    return fail('bad_input', 'الطلب مش مفهوم.', 400, origin);
+  }
+
+  const mime = String(body && body.mime || '').toLowerCase();
+  const data = String(body && body.audio || '');
+  if (!data) return fail('bad_input', 'مفيش صوت مرفوع.', 400, origin);
+  if (AUDIO_MIME.indexOf(mime) < 0) return fail('bad_input', 'صيغة الصوت مش مدعومة: ' + (mime || 'غير معروفة'), 400, origin);
+  const size = Math.floor(data.length * 3 / 4);
+  if (size > MAX_AUDIO_BYTES) return fail('too_big', 'الرسالة الصوتية طويلة قوي. سجّل رسالة أقصر.', 413, origin);
+
+  const parts = [
+    { text: [
+        'فرّغ الرسالة الصوتية دي لنص عربي حرفي زي ما المتكلم قاله.',
+        '- اكتب النص بس، من غير أي تعليق أو شرح أو ترجمة.',
+        '- لو الكلام مصري عامي، اكتبه مصري زي ما هو.',
+        '- لو الصوت مش واضح أو مفيش كلام، رجّع النص: (مش واضح)',
+        '- متضيفش علامات اقتباس حوالين النص.'
+      ].join('\n') },
+    { inline_data: { mime_type: mime, data: data } }
+  ];
+
+  let res;
+  try {
+    res = await fetch(API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: parts }],
+        generationConfig: { temperature: 0, maxOutputTokens: 1024 }
+      })
+    });
+  } catch (e) {
+    return fail('upstream', 'مش قادر أوصل لچيميناي دلوقتي. جرّب تاني.', 502, origin);
+  }
+
+  const text = await res.text();
+  let parsed = null;
+  try { parsed = JSON.parse(text); } catch (e) { /* مش JSON */ }
+
+  if (!res.ok) {
+    const status = (parsed && parsed.error && parsed.error.status) || '';
+    if (res.status === 429 || status === 'RESOURCE_EXHAUSTED') {
+      return fail('limit', 'الحد المجاني اليومي خلص. بترجع تاني بكرة.', 429, origin);
+    }
+    if (res.status === 400 || res.status === 403) {
+      return fail('bad_input', 'الصوت مش مقروء أو المفتاح مش مسموح له.', 400, origin);
+    }
+    return fail('upstream', 'چيميناي رجّع خطأ (' + res.status + '). جرّب تاني.', 502, origin);
+  }
+
+  const cand = parsed && parsed.candidates && parsed.candidates[0];
+  const outParts = (cand && cand.content && cand.content.parts) || [];
+  let said = outParts.map(function (p) { return p && p.text ? p.text : ''; }).join('').trim();
+  said = said.replace(/^["'«»]+|["'«»]+$/g, '').trim();
+
+  if (!said) return fail('upstream', 'مفيش كلام اتفرّغ. جرّب تسجّل تاني.', 502, origin);
+  if (said === '(مش واضح)' || said === 'مش واضح') {
+    return fail('bad_input', 'الصوت مش واضح. جرّب تسجّل تاني في مكان أهدى.', 400, origin);
+  }
+
+  return json({ ok: true, text: said.slice(0, 2000), model: MODEL }, 200, origin);
 }
 
 /* ---------- حل امتحان جاهز ---------- */
@@ -782,6 +859,11 @@ export default {
     if (url.pathname === '/chat') {
       if (request.method !== 'POST') return fail('bad_input', 'استخدم POST.', 405, origin);
       return chat(request, env, origin);
+    }
+
+    if (url.pathname === '/transcribe') {
+      if (request.method !== 'POST') return fail('bad_input', 'استخدم POST.', 405, origin);
+      return transcribe(request, env, origin);
     }
 
     if (url.pathname === '/solve') {

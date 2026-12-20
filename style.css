@@ -616,3 +616,65 @@ body.chat-open .chat-fab{display:none}
 .chat-panel-body{overflow-y:auto;-webkit-overflow-scrolling:touch;padding-top:10px}
 .chat-panel-body .chat-log{max-height:none}
 body.chat-open{overflow:hidden}
+
+/* ===== اسمع الملخص بالصوت ===== */
+.voice{
+  margin:12px 0 4px;padding:12px 14px;border-radius:var(--radius);
+  border:1.5px solid rgba(157,255,139,.42);background:rgba(34,197,94,.1);
+}
+.voice[hidden]{display:none}
+.voice-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.voice-title{font-size:14.5px;font-weight:800;color:#d7ffd0}
+.voice-info{margin-inline-start:auto;font-size:12px;color:#c9f7c2}
+.voice-btns{display:flex;gap:8px;margin-bottom:10px}
+.voice-btn{
+  flex:1 1 0;min-height:48px;display:flex;align-items:center;justify-content:center;gap:8px;
+  padding:0 12px;border-radius:14px;border:1.5px solid var(--line);
+  background:rgba(255,255,255,.07);color:var(--ink);font:inherit;font-size:14.5px;
+  font-weight:700;cursor:pointer;
+}
+.voice-btn.primary{background:var(--g-exam);border-color:transparent;color:#04211d}
+.voice-btn:disabled{opacity:.5}
+.voice-btn .v-ico{font-size:13px;line-height:1}
+.voice-speed{margin-bottom:8px}
+.voice-note{margin:0;font-size:11.5px;line-height:1.6;color:var(--muted)}
+
+/* ===== زرار سماع الرد + توجل الردود الصوتية + شريط التسجيل ===== */
+.chat-voice-toggle{
+  flex:0 0 auto;min-height:34px;padding:0 10px;border-radius:999px;
+  border:1.5px solid var(--line);background:rgba(255,255,255,.06);
+  color:var(--muted);font:inherit;font-size:11.5px;cursor:pointer;
+}
+.chat-voice-toggle.is-on{
+  border-color:rgba(157,255,139,.6);background:rgba(34,197,94,.18);color:#d7ffd0;font-weight:700;
+}
+.chat-say{
+  flex:0 0 auto;align-self:flex-end;width:32px;height:32px;margin-inline-start:6px;
+  border-radius:50%;border:1.5px solid var(--line);background:rgba(255,255,255,.07);
+  color:var(--ink);font-size:13px;line-height:1;cursor:pointer;
+}
+.chat-say.is-on{border-color:rgba(157,255,139,.75);background:rgba(34,197,94,.22)}
+
+.chat-mic{
+  flex:0 0 auto;width:46px;height:46px;border-radius:14px;border:1.5px solid var(--line);
+  background:rgba(255,255,255,.07);color:var(--ink);cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+}
+.chat-mic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.chat-mic:active{background:rgba(255,143,163,.2);border-color:rgba(255,143,163,.6)}
+
+.chat-rec{
+  display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:14px;
+  border:1.5px solid rgba(255,143,163,.55);background:rgba(255,143,163,.12);
+}
+.chat-rec[hidden]{display:none}
+.rec-dot{width:10px;height:10px;border-radius:50%;background:#ff5c7a;animation:recPulse 1s infinite}
+@keyframes recPulse{0%,100%{opacity:1}50%{opacity:.25}}
+.rec-time{font-size:14px;font-weight:800;color:#ffd7de;font-variant-numeric:tabular-nums}
+.rec-hint{flex:1 1 auto;font-size:11.5px;color:#ffc9d3}
+.rec-btn{
+  min-height:38px;padding:0 14px;border-radius:11px;border:1.5px solid var(--line);
+  background:rgba(255,255,255,.08);color:var(--ink);font:inherit;font-size:13px;font-weight:700;cursor:pointer;
+}
+.rec-btn.send{background:var(--g-exam);border-color:transparent;color:#04211d}
+.rec-btn.cancel{color:var(--danger);border-color:rgba(255,143,163,.5)}

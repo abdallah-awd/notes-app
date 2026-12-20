@@ -2608,9 +2608,11 @@ async function summarizeNow() {
 
     showOverlay('بنعمل ملف الملخص النهائي…');
     await nextFrame();
-    var out = await buildSummaryPdf(summaries.join('\n\n'));
+    var summaryText = summaries.join('\n\n');
+    var out = await buildSummaryPdf(summaryText);
     var name = 'ملخص-' + new Date().toISOString().slice(0, 10) + '.pdf';
     offerDownload(out.blob, name, $('sumStatus').parentNode);
+    voiceLoad(summaryText);
     var partsNote = requestCount > 1 ? ' اتلخّص على ' + arDigits(requestCount) + ' أجزاء.' : '';
     setSumStatus('تم ✓ الملخص جاهز: ' + out.pages + ' صفحة (' + fmtSize(out.blob.size) + ').' + partsNote, 'ok');
   } catch (err) {
@@ -3311,6 +3313,7 @@ function openChatSheet() {
 function closeChatSheet() {
   var sheet = $('chatSheet');
   if (!sheet || sheet.hidden) return;
+  if (typeof chatVoiceStop === 'function') chatVoiceStop();
   sheet.hidden = true;
   document.body.classList.remove('chat-open');
   $('chatShareBox').hidden = true;
@@ -3330,6 +3333,68 @@ function requestCloseChatSheet() {
   if (history.state && history.state.sheet === 'chat') history.back();
 }
 
+
+/* ---------- الشات يرد بصوت (نفس محرّك الصوت بتاع الملخص) ---------- */
+var CHATVOICE = { auto: false, key: null, rate: 1 };
+
+function chatVoiceSave() {
+  try { localStorage.setItem('notes-app.chat.voice', CHATVOICE.auto ? '1' : '0'); } catch (e) { }
+}
+
+function chatVoiceLoad() {
+  var v = null;
+  try { v = localStorage.getItem('notes-app.chat.voice'); } catch (e) { v = null; }
+  CHATVOICE.auto = v === '1';
+}
+
+function chatVoiceStop() {
+  if (CHATVOICE.key === null) return;
+  CHATVOICE.key = null;
+  try { window.speechSynthesis.cancel(); } catch (e) { }
+}
+
+function chatVoiceToggleUi() {
+  var b = $('chatVoiceToggle');
+  if (!b) return;
+  b.textContent = CHATVOICE.auto ? '🔊 ردود صوتية: مفتوحة' : '🔈 ردود صوتية: مقفولة';
+  b.classList.toggle('is-on', CHATVOICE.auto);
+}
+
+function chatVoiceSpeak(text, key) {
+  if (!voiceSupported) {
+    setChatStatus('الصوت مش متاح على المتصفح ده.', 'err');
+    return;
+  }
+  if (CHATVOICE.key === key) { chatVoiceStop(); chatRender(); return; }
+  chatVoiceStop();
+  var chunks = voiceSplit(text);
+  if (!chunks.length) return;
+  CHATVOICE.key = key;
+  var i = 0;
+  function next() {
+    if (CHATVOICE.key !== key) return;
+    if (i >= chunks.length) { CHATVOICE.key = null; chatRender(); return; }
+    var u = new SpeechSynthesisUtterance(chunks[i++]);
+    var v = voicePickVoice();
+    if (v) u.voice = v;
+    u.lang = v ? v.lang : 'ar-EG';
+    u.rate = CHATVOICE.rate;
+    u.onend = function () { if (CHATVOICE.key === key) next(); };
+    u.onerror = function () { if (CHATVOICE.key === key) { CHATVOICE.key = null; chatRender(); } };
+    try { window.speechSynthesis.speak(u); } catch (e) { CHATVOICE.key = null; }
+  }
+  next();
+  chatRender();
+}
+
+function chatVoiceToggle() {
+  CHATVOICE.auto = !CHATVOICE.auto;
+  chatVoiceSave();
+  chatVoiceToggleUi();
+  if (!CHATVOICE.auto) chatVoiceStop();
+  chatRender();
+}
+
 /* ---------- رسم الشات ---------- */
 function setChatStatus(msg, kind) {
   var el = $('chatStatus');
@@ -3337,13 +3402,24 @@ function setChatStatus(msg, kind) {
   el.className = 'status' + (kind ? ' ' + kind : '');
 }
 
-function chatBubble(role, text) {
+function chatBubble(role, text, key) {
   var row = document.createElement('div');
   row.className = 'chat-row ' + (role === 'u' ? 'is-me' : 'is-bot');
   var b = document.createElement('div');
   b.className = 'chat-bubble';
   b.textContent = text;
   row.appendChild(b);
+
+  /* كل رد من المساعد جنبه زرار يسمعه */
+  if (role === 'a' && voiceSupported) {
+    var sp = document.createElement('button');
+    sp.type = 'button';
+    sp.className = 'chat-say' + (CHATVOICE.key === key ? ' is-on' : '');
+    sp.setAttribute('aria-label', 'اسمع الرد');
+    sp.textContent = CHATVOICE.key === key ? '⏸' : '🔊';
+    sp.addEventListener('click', function () { chatVoiceSpeak(text, key); });
+    row.appendChild(sp);
+  }
   return row;
 }
 
@@ -3352,7 +3428,10 @@ function chatRender() {
   log.innerHTML = '';
 
   var list = chatShared ? chatShared.m : chatMsgs;
-  list.forEach(function (m) { log.appendChild(chatBubble(m.r, m.t)); });
+  list.forEach(function (m, i) {
+    var key = (chatShared ? 's' : 'm') + i;
+    log.appendChild(chatBubble(m.r, m.t, key));
+  });
 
   if (chatBusy) {
     var typing = document.createElement('div');
@@ -3415,6 +3494,7 @@ async function chatAsk() {
     if (!reply) throw new Error('وصل رد فاضي. جرّب تاني.');
     chatMsgs.push({ r: 'a', t: reply, at: new Date().toISOString() });
     chatSave();
+    if (CHATVOICE.auto) chatVoiceSpeak(reply, 'm' + (chatMsgs.length - 1));
   } catch (err) {
     console.error(err);
     setChatStatus((err && err.message) ? err.message : 'حصلت مشكلة. جرّب تاني.', 'err');
@@ -3813,6 +3893,389 @@ async function solveNow() {
 }
 
 /* =====================================================================
+   9-هـ) اسمع الملخص بالصوت
+   بنستخدم Web Speech API اللي جوه المتصفح (speechSynthesis) — مفيش
+   سيرفر ومفيش مفتاح ومفيش تكلفة. النص بيتقسم لجمل قصيرة لأن سفاري
+   وأندرويد بيقطعوا النطق الطويل، وبنقراها ورا بعض.
+   ===================================================================== */
+var VOICE = {
+  rate: 1,
+  maxChunk: 180      /* أقصى طول للجملة الواحدة قبل التقسيم */
+};
+
+var voiceText = '';        /* نص الملخص الجاهز للقراءة */
+var voiceChunks = [];      /* جمل مقسومة */
+var voiceIndex = 0;
+var voiceState = 'idle';   /* idle | playing | paused */
+var voiceSpeed = 1;
+var voiceSupported = (typeof window !== 'undefined' && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window);
+var voiceWarned = false;
+
+function voicePickVoice() {
+  if (!voiceSupported) return null;
+  var voices = window.speechSynthesis.getVoices() || [];
+  var ar = voices.filter(function (v) { return /^ar/i.test(v.lang || ''); });
+  if (!ar.length) return null;
+  /* مصري الأول، وبعده أي عربي */
+  var eg = ar.filter(function (v) { return /^ar[-_]EG/i.test(v.lang || '') || /egypt|مصر/i.test(v.name || ''); });
+  return (eg[0] || ar[0]);
+}
+
+/* بنقسّم النص لجمل قصيرة على النقط والفقرات */
+function voiceSplit(text) {
+  var clean = String(text || '')
+    .replace(/\r/g, '')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  if (!clean) return [];
+  var rough = clean.split(/(?<=[.!؟?؟])\s+|\n+/);
+  var out = [];
+  rough.forEach(function (part) {
+    var p = part.trim();
+    if (!p) return;
+    while (p.length > VOICE.maxChunk) {
+      var cut = p.lastIndexOf(' ', VOICE.maxChunk);
+      if (cut < 40) cut = VOICE.maxChunk;
+      out.push(p.slice(0, cut).trim());
+      p = p.slice(cut).trim();
+    }
+    if (p) out.push(p);
+  });
+  return out;
+}
+
+function voiceInfo(msg) {
+  var el = $('voiceInfo');
+  if (el) el.textContent = msg || '';
+}
+
+function voiceSetButtons() {
+  var play = $('voicePlay'), stop = $('voiceStop'), label = $('voicePlayLabel'), ico = play ? play.querySelector('.v-ico') : null;
+  if (!play) return;
+  if (voiceState === 'playing') {
+    label.textContent = 'وقّف مؤقتًا';
+    if (ico) ico.textContent = '⏸';
+    stop.disabled = false;
+  } else if (voiceState === 'paused') {
+    label.textContent = 'كمّل';
+    if (ico) ico.textContent = '▶';
+    stop.disabled = false;
+  } else {
+    label.textContent = 'شغّل الصوت';
+    if (ico) ico.textContent = '▶';
+    stop.disabled = !voiceChunks.length;
+  }
+}
+
+function voiceSpeakFrom(index) {
+  if (!voiceSupported || index >= voiceChunks.length) {
+    voiceFinish();
+    return;
+  }
+  voiceIndex = index;
+  var u = new SpeechSynthesisUtterance(voiceChunks[index]);
+  var v = voicePickVoice();
+  if (v) u.voice = v;
+  u.lang = v ? v.lang : 'ar-EG';
+  u.rate = voiceSpeed;
+  u.pitch = 1;
+  u.onend = function () {
+    if (voiceState === 'playing') voiceSpeakFrom(voiceIndex + 1);
+  };
+  u.onerror = function (e) {
+    if (e && (e.error === 'interrupted' || e.error === 'canceled')) return;
+    voiceState = 'idle';
+    voiceInfo('حصلت مشكلة في الصوت. جرّب تاني.');
+    voiceSetButtons();
+  };
+  voiceInfo('بيقرا ' + arDigits(voiceIndex + 1) + ' من ' + arDigits(voiceChunks.length));
+  try {
+    window.speechSynthesis.speak(u);
+  } catch (e) {
+    /* بعض المتصفحات بترفض النطق لو مفيش صوت متسطّب */
+    voiceState = 'idle';
+    voiceInfo('الصوت مش متاح على المتصفح ده. نزّل صوت عربي من إعدادات الجهاز.');
+    voiceSetButtons();
+  }
+}
+
+function voicePlay() {
+  if (!voiceSupported) return;
+  if (!voiceChunks.length) return;
+  if (voiceState === 'playing') {
+    window.speechSynthesis.pause();
+    voiceState = 'paused';
+    voiceInfo('متوقف مؤقتًا');
+    voiceSetButtons();
+    return;
+  }
+  if (voiceState === 'paused') {
+    window.speechSynthesis.resume();
+    voiceState = 'playing';
+    voiceInfo('بيقرا ' + arDigits(voiceIndex + 1) + ' من ' + arDigits(voiceChunks.length));
+    voiceSetButtons();
+    return;
+  }
+  voiceState = 'playing';
+  voiceSetButtons();
+  voiceSpeakFrom(0);
+}
+
+function voiceFinish() {
+  voiceState = 'idle';
+  voiceInfo('خلص ✓');
+  voiceSetButtons();
+}
+
+function voiceStop() {
+  if (!voiceSupported) return;
+  try { window.speechSynthesis.cancel(); } catch (e) { }
+  voiceState = 'idle';
+  voiceIndex = 0;
+  voiceInfo('');
+  voiceSetButtons();
+}
+
+/* بنجهّز النص الجديد بعد ما الملخص يخلص */
+function voiceLoad(text) {
+  voiceStop();
+  voiceText = String(text || '');
+  voiceChunks = voiceSplit(voiceText);
+  var box = $('sumVoice');
+  if (!box) return;
+  box.hidden = !voiceChunks.length;
+  var note = $('voiceNote');
+  if (!voiceSupported) {
+    box.hidden = true;
+    return;
+  }
+  var v = voicePickVoice();
+  if (note) {
+    note.textContent = v
+      ? 'الصوت من المتصفح نفسه (' + (v.name || v.lang) + ') — مفيش رفع ولا سيرفر.'
+      : 'متصفحك مفيهوش صوت عربي متسطّب. لو الصوت مش طالع، نزّل صوت عربي من إعدادات الجهاز أو جرّب كروم.';
+  }
+  voiceInfo('');
+  voiceSetButtons();
+}
+
+/* =====================================================================
+   9-و) رسالة صوتية في الشات
+   بنسجّل من المايك بـ MediaRecorder، بنحوّل الصوت لـWAV (16 كيلو، مونو)
+   عشان چيميناي يقراه، بنبعته للـWorker يفرّغه نص، وبعدين النص بيدخل
+   الشات عادي ويتبعت للمساعد.
+   ===================================================================== */
+var REC = {
+  endpoint: 'https://notes-summary.abdallahawd4.workers.dev/transcribe',
+  maxSeconds: 60,
+  targetRate: 16000
+};
+
+var recSupported = (typeof navigator !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof MediaRecorder !== 'undefined');
+var recState = 'idle';
+var recStream = null;
+var recRecorder = null;
+var recChunks = [];
+var recTimer = null;
+var recStartedAt = 0;
+var recMime = '';
+
+function recSetStatus(msg, kind) {
+  setChatStatus(msg || '', kind || '');
+}
+
+function recShowBar(show) {
+  $('chatRec').hidden = !show;
+  $('chatCompose').hidden = show || !!chatShared;
+}
+
+function recTick() {
+  var secs = Math.min(REC.maxSeconds, Math.floor((Date.now() - recStartedAt) / 1000));
+  $('chatRecTime').textContent = '٠:' + (secs < 10 ? '٠' : '') + arDigits(secs);
+  if (secs >= REC.maxSeconds) recStopAndSend();
+}
+
+function recPickMime() {
+  var options = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/wav'];
+  for (var i = 0; i < options.length; i++) {
+    if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(options[i])) return options[i];
+  }
+  return '';
+}
+
+async function recStart() {
+  if (recState !== 'idle' || chatBusy) return;
+  if (chatShared) { recSetStatus('ده شات مشترك للقراءة بس.', 'err'); return; }
+  if (!recSupported) {
+    recSetStatus('المتصفح ده مش بيدعم تسجيل الصوت. اكتب سؤالك بدل كده.', 'err');
+    return;
+  }
+  try {
+    recStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) {
+    var denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+    recSetStatus(denied
+      ? 'محتاج إذن المايك. من إعدادات المتصفح اسمح للموقع بالمايك وجرّب تاني.'
+      : 'مش قادر أفتح المايك. اتأكد إنه مش مستخدم في تطبيق تاني.', 'err');
+    return;
+  }
+  recMime = recPickMime();
+  recChunks = [];
+  try {
+    recRecorder = recMime ? new MediaRecorder(recStream, { mimeType: recMime }) : new MediaRecorder(recStream);
+  } catch (e) {
+    recCleanup();
+    recSetStatus('مش قادر أبدأ التسجيل على المتصفح ده.', 'err');
+    return;
+  }
+  recRecorder.ondataavailable = function (ev) { if (ev.data && ev.data.size) recChunks.push(ev.data); };
+  recRecorder.onstop = function () { recHandleStop(); };
+  recState = 'recording';
+  recStartedAt = Date.now();
+  recRecorder.start();
+  recShowBar(true);
+  recSetStatus('');
+  $('chatRecTime').textContent = '٠:٠٠';
+  recTimer = setInterval(recTick, 250);
+}
+
+function recCleanup() {
+  if (recTimer) { clearInterval(recTimer); recTimer = null; }
+  if (recStream) {
+    recStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { } });
+    recStream = null;
+  }
+}
+
+function recCancel() {
+  if (recState === 'recording' && recRecorder && recRecorder.state !== 'inactive') {
+    recRecorder.onstop = function () { recCleanup(); recShowBar(false); recState = 'idle'; };
+    try { recRecorder.stop(); } catch (e) { recCleanup(); recShowBar(false); recState = 'idle'; }
+  } else {
+    recCleanup();
+    recShowBar(false);
+    recState = 'idle';
+  }
+  recChunks = [];
+}
+
+function recStopAndSend() {
+  if (recState !== 'recording' || !recRecorder) return;
+  recState = 'sending';
+  if (recTimer) { clearInterval(recTimer); recTimer = null; }
+  try { recRecorder.stop(); } catch (e) { recHandleStop(); }
+}
+
+/* ---------- تحويل الصوت لـWAV ---------- */
+function recEncodeWav(buffer, targetRate) {
+  var src = buffer;
+  var rate = src.sampleRate;
+  var ch = src.numberOfChannels;
+  var len = src.length;
+  var outRate = targetRate || REC.targetRate;
+  var ratio = rate / outRate;
+  var outLen = Math.max(1, Math.floor(len / ratio));
+  var mono = new Float32Array(outLen);
+  var chans = [];
+  for (var c = 0; c < ch; c++) chans.push(src.getChannelData(c));
+  for (var i = 0; i < outLen; i++) {
+    var pos = i * ratio;
+    var idx = Math.floor(pos);
+    var frac = pos - idx;
+    var v = 0;
+    for (var k = 0; k < ch; k++) {
+      var a = chans[k][idx] || 0;
+      var b = chans[k][idx + 1] || a;
+      v += a + (b - a) * frac;
+    }
+    mono[i] = v / ch;
+  }
+  var bytes = outLen * 2;
+  var ab = new ArrayBuffer(44 + bytes);
+  var view = new DataView(ab);
+  function str(off, s) { for (var j = 0; j < s.length; j++) view.setUint8(off + j, s.charCodeAt(j)); }
+  str(0, 'RIFF'); view.setUint32(4, 36 + bytes, true); str(8, 'WAVE');
+  str(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, outRate, true); view.setUint32(28, outRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  str(36, 'data'); view.setUint32(40, bytes, true);
+  var off = 44;
+  for (var s2 = 0; s2 < outLen; s2++) {
+    var sample = Math.max(-1, Math.min(1, mono[s2]));
+    view.setInt16(off, sample < 0 ? sample * 0x8000 : sample * 0x7FFF, true);
+    off += 2;
+  }
+  return new Blob([ab], { type: 'audio/wav' });
+}
+
+function blobToBase64(blob) {
+  return new Promise(function (resolve, reject) {
+    var r = new FileReader();
+    r.onload = function () {
+      var s = String(r.result || '');
+      resolve(s.slice(s.indexOf(',') + 1));
+    };
+    r.onerror = function () { reject(new Error('مش قادر أقرا التسجيل')); };
+    r.readAsDataURL(blob);
+  });
+}
+
+async function recHandleStop() {
+  var chunks = recChunks.slice();
+  recChunks = [];
+  recCleanup();
+  recShowBar(false);
+  if (!chunks.length) { recState = 'idle'; recSetStatus('التسجيل طلع فاضي. جرّب تاني.', 'err'); return; }
+
+  recState = 'sending';
+  setChatStatus('بنفرّغ الرسالة الصوتية…');
+  chatRender();
+  try {
+    var blob = new Blob(chunks, { type: recMime || 'audio/webm' });
+    var arr = await blob.arrayBuffer();
+    var ctx = new (window.AudioContext || window.webkitAudioContext)();
+    var decoded = await ctx.decodeAudioData(arr);
+    var wav = recEncodeWav(decoded, REC.targetRate);
+    try { ctx.close(); } catch (e) { }
+    if (wav.size > 7.5 * 1024 * 1024) throw new Error('التسجيل طويل قوي. جرّب رسالة أقصر.');
+
+    var b64 = await blobToBase64(wav);
+    var res;
+    try {
+      res = await fetch(REC.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ audio: b64, mime: 'audio/wav' })
+      });
+    } catch (e) {
+      throw new Error('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.');
+    }
+    var data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    if (!res.ok || !data || data.ok !== true) {
+      var code = (data && data.code) || '';
+      if (code === 'limit' || res.status === 429) throw new Error('الحد المجاني اليومي خلص. بترجع تاني بكرة.');
+      throw new Error((data && data.message) || 'مش قادر أفرّغ التسجيل. جرّب تاني.');
+    }
+
+    var said = String(data.text || '').trim();
+    if (!said) throw new Error('مفيش كلام اتفرّغ. جرّب تسجّل تاني.');
+    recState = 'idle';
+    setChatStatus('');
+    chatMsgs.push({ r: 'u', t: said, at: new Date().toISOString(), voice: true });
+    chatSave();
+    chatRender();
+    await chatAsk();
+    return;
+  } catch (err) {
+    console.error(err);
+    recSetStatus((err && err.message) ? err.message : 'حصلت مشكلة في الرسالة الصوتية.', 'err');
+  }
+  recState = 'idle';
+  chatRender();
+}
+
+/* =====================================================================
    10) الشاشات والتنقل
    الشاشة الأولى فيها زرار لكل خاصية، وكل خاصية ليها شاشتها.
    التنقل بالـhash (#/photo، #/files، #/sum، #/zip) عشان زرار الرجوع
@@ -3871,6 +4334,7 @@ function navPlaceShared(name) {
 }
 
 function navApply(name) {
+  if (name !== 'sum' && voiceState !== 'idle') voiceStop();
   if (name === 'chat') {
     NAV.cur = 'chat';
     openChatSheet();
@@ -4029,6 +4493,28 @@ function init() {
   $('sumBtn').addEventListener('click', summarizeNow);
   renderSum();
 
+  /* اسمع الملخص بالصوت */
+  if (voiceSupported) {
+    window.speechSynthesis.onvoiceschanged = function () { voiceSetButtons(); };
+    $('voicePlay').addEventListener('click', voicePlay);
+    $('voiceStop').addEventListener('click', voiceStop);
+    document.querySelectorAll('.q-btn[data-vs]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        document.querySelectorAll('.q-btn[data-vs]').forEach(function (x) { x.classList.remove('is-on'); });
+        b.classList.add('is-on');
+        voiceSpeed = parseFloat(b.dataset.vs) || 1;
+        $('voiceSpeedHint').textContent = { '0.85': 'هادية', '1': 'عادية', '1.3': 'سريعة' }[String(voiceSpeed)] || 'عادية';
+        if (voiceState === 'playing' || voiceState === 'paused') {
+          var resumeAt = voiceIndex;
+          try { window.speechSynthesis.cancel(); } catch (e) { }
+          voiceState = 'playing';
+          voiceSpeakFrom(resumeAt);
+        }
+      });
+    });
+    voiceSetButtons();
+  }
+
   /* امتحان على المنهج */
   $('pickExamPdf').addEventListener('change', function (e) {
     addExamFiles(e.target.files);
@@ -4108,6 +4594,15 @@ function init() {
   $('chatNativeShareBtn').addEventListener('click', chatNativeShare);
   $('chatNewBtn').addEventListener('click', function () { chatStartNew(false); });
   $('chatStartMine').addEventListener('click', function () { chatStartNew(true); });
+  chatVoiceLoad();
+  chatVoiceToggleUi();
+  $('chatVoiceToggle').addEventListener('click', chatVoiceToggle);
+  $('chatMic').addEventListener('click', recStart);
+  $('chatRecSend').addEventListener('click', recStopAndSend);
+  $('chatRecCancel').addEventListener('click', recCancel);
+  if (!recSupported) {
+    $('chatMic').hidden = true;
+  }
   chatRender();
   render();
   if (!PDFLib) {
