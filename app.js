@@ -2338,7 +2338,7 @@ function showZipResult(res) {
   } else {
     msg.className += ' ok';
     msg.textContent = 'تم ✓ الملف صغر من ' + fmtSize(res.before) + ' لـ' + fmtSize(res.after) +
-      ' — وفّرت ' + arDigits(pct) + '% (' + res.pages + ' صفحة).';
+      ' — وفّرت ' + arDigits(pct) + '% (' + arDigits(res.pages) + ' صفحة).';
   }
   box.appendChild(msg);
 
