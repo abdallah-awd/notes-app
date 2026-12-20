@@ -13,6 +13,7 @@
 <header class="topbar">
   <h1 id="appName">مذكراتي</h1>
   <p class="sub">صور المحاضرات ← ملف PDF واحد نضيف</p>
+  <button id="toZip" class="jump" type="button">اضغط PDF ↓</button>
   <button id="toSum" class="jump" type="button">لخّص منهج ↓</button>
 </header>
 
@@ -78,6 +79,39 @@
   <section class="build-row">
     <button id="buildBtn" class="big-btn build" type="button" disabled>إنشاء ملف PDF</button>
     <p id="status" class="status" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="sum" id="zipSection" aria-label="ضغط ملف PDF">
+    <h2 class="sum-title">ضغط ملف PDF</h2>
+    <p class="sum-sub">عندك ملف محاضرات ٥٠–٦٠ ميجا وبيتقل لما تبعته؟ اختاره هنا والتطبيق يصغّره، وانت تختار توصل لحد فين في الوضوح.</p>
+
+    <div class="add-row one">
+      <label class="big-btn" for="pickZipPdf">
+        <span class="ico">🗜️</span>
+        <span>اختار ملف PDF</span>
+      </label>
+      <input id="pickZipPdf" type="file" accept="application/pdf,.pdf" hidden>
+    </div>
+
+    <p id="zipFile" class="zip-file" hidden></p>
+
+    <div class="quality zip-level">
+      <div class="q-head">
+        <span class="q-title">مستوى الضغط</span>
+        <span id="zipLevelHint" class="q-size">متوازن</span>
+      </div>
+      <div class="q-btns">
+        <button class="q-btn" data-z="light" type="button"><b>خفيف</b><span>أوضح</span></button>
+        <button class="q-btn is-on" data-z="balanced" type="button"><b>متوسط</b><span>متوازن</span></button>
+        <button class="q-btn" data-z="strong" type="button"><b>قوي</b><span>أصغر</span></button>
+      </div>
+    </div>
+
+    <p class="zip-warn">الضغط بيحوّل كل صفحة لصورة. يعني بعد كده <b>مش هتقدر تحدد كلام ولا تدوّر جواه</b>. بينفع جدًا مع الورق المصوّر والسلايدات المصوّرة، وأقل مع الملفات اللي كلها كلام مطبوع — دي ممكن تطلع أكبر من الأصل.</p>
+
+    <button id="zipBtn" class="big-btn build" type="button" disabled>اضغط الملف</button>
+    <p id="zipStatus" class="status" role="status" aria-live="polite"></p>
+    <div id="zipResult" class="zip-result" role="status" aria-live="polite" hidden></div>
   </section>
 
   <section class="sum" id="sumSection" aria-label="تلخيص المنهج">
@@ -174,6 +208,7 @@
 <script src="vendor/pdf-lib.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
+<script src="vendor/pdf.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

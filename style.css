@@ -247,3 +247,29 @@ body.no-scroll{overflow:hidden}
 .cam-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .16s}
 .cam-flash.on{opacity:.75;transition:none}
 .overlay{z-index:90}
+
+/* ===== ضغط ملف PDF ===== */
+.zip-file{
+  margin:0 2px 12px;padding:10px 12px;border:1.5px solid var(--line);border-radius:var(--radius);
+  background:var(--card);font-size:13px;color:var(--ink);word-break:break-word;
+}
+.zip-file[hidden]{display:none}
+.zip-level{margin:0 0 12px}
+.zip-warn{
+  margin:0 2px 14px;padding:10px 12px;border-radius:var(--radius);
+  background:#fdf6e8;border:1.5px solid #f0dfb8;color:#6a5424;
+  font-size:12.5px;line-height:1.65;text-align:start;
+}
+.zip-warn b{color:#5a4615}
+.zip-result{margin:12px 0 0;padding:12px;border:1.5px solid var(--line);border-radius:var(--radius);background:var(--card)}
+.zip-result[hidden]{display:none}
+.zr-rows{display:flex;flex-direction:column;gap:6px}
+.zr-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:14px}
+.zr-row span{color:var(--muted)}
+.zr-row b{font-size:15px}
+.zr-row b.less{color:var(--brand-dark)}
+.zr-row b.more{color:var(--danger)}
+.zr-msg{margin:10px 0 0;font-size:13px;line-height:1.7;text-align:start}
+.zr-msg.ok{color:var(--brand-dark);font-weight:600}
+.zr-msg.warn{color:#6a5424}
+.zr-msg.err{color:var(--danger);font-weight:600}

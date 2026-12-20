@@ -1086,19 +1086,19 @@ async function buildPdf() {
   busy = false; updateBuildBtn();
 }
 
-function offerDownload(blob, filename, container) {
+function offerDownload(blob, filename, container, noAuto) {
   var url = URL.createObjectURL(blob);
   var a = document.createElement('a');
   a.href = url; a.download = filename;
   a.rel = 'noopener';
-  a.textContent = 'اضغط هنا لو التحميل مش بدأ';
+  a.textContent = noAuto ? 'نزّل الملف على أي حال' : 'اضغط هنا لو التحميل مش بدأ';
   a.className = 'dl-link';
   a.style.cssText = 'display:block;margin:10px auto 0;text-align:center;color:#0b5c56;font-size:14px;';
   var host = container || statusEl.parentNode;
   var old = host.querySelector('.dl-link');
   if (old) old.remove();
   host.appendChild(a);
-  a.click();
+  if (!noAuto) a.click();
   setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
 }
 
@@ -2080,6 +2080,282 @@ async function addSheetFile(file) {
 }
 
 /* =====================================================================
+   ضغط ملف PDF
+   بنفتح الملف بـpdf.js، بنرسم كل صفحة على كانفس، بنحوّلها صورة JPEG
+   بجودة أقل، وبعدين بنبني PDF جديد من الصور دي بنفس مقاس كل صفحة
+   الأصلية — فالشكل والترتيب بيفضلوا زي ما هما، الحجم بس بيصغر.
+
+   الصفحات بتتحوّل صور، وده معناه إن النص بعد كده مش بيتحدد ولا بيتدوّر
+   عليه، ومفيش OCR. بينفع للملفات المصوّرة (سكان / صور موبايل) أكتر بكتير
+   من الملفات اللي كلها كلام مطبوع — دي ممكن الضغط يكبّرها.
+   ===================================================================== */
+var ZIPQ = {
+  /* maxPx: أقصى طول للصفحة بالبكسل بعد الرسم — q: جودة الـJPEG.
+     بنرسم بحد أقصى دقة الصورة الأصلية جوه الصفحة، فالصفحة مش بتتكبّر
+     عن اللي هي عليه — لو كبّرناها الملف بيطلع أكبر بدل ما يصغر. */
+  light:    { label: 'خفيف',  maxPx: 1350, q: 0.80, note: 'أوضح، ملف أكبر' },
+  balanced: { label: 'متوسط', maxPx: 1100, q: 0.70, note: 'متوازن' },
+  strong:   { label: 'قوي',   maxPx: 900,  q: 0.55, note: 'أصغر ملف، أوضح أقل' }
+};
+var zipPick = null;          /* {file, name, size, pages} */
+var zipLevel = 'balanced';   /* light | balanced | strong */
+var zipBusy = false;
+
+if (typeof pdfjsLib !== 'undefined') {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+}
+
+function setZipStatus(msg, kind) {
+  var el = $('zipStatus');
+  el.textContent = msg || '';
+  el.className = 'status' + (kind ? ' ' + kind : '');
+}
+
+function renderZipPick() {
+  var line = $('zipFile');
+  if (!zipPick) {
+    line.hidden = true;
+    line.textContent = '';
+  } else {
+    line.hidden = false;
+    line.textContent = zipPick.name + ' — ' + fmtSize(zipPick.size) +
+      (zipPick.pages ? ' — ' + arDigits(zipPick.pages) + ' صفحة' : '');
+  }
+  var btn = $('zipBtn');
+  btn.disabled = !zipPick || zipBusy;
+  btn.textContent = zipBusy ? 'بنضغط…' : 'اضغط الملف';
+}
+
+/* اختيار الملف: بنعدّ الصفحات على طول عشان تظهر قبل ما يبدأ أي شغل */
+async function chooseZipFile(file) {
+  $('zipResult').hidden = true;
+  $('zipResult').innerHTML = '';
+  setZipStatus('');
+  var oldDl = document.querySelector('#zipSection .dl-link');
+  if (oldDl) oldDl.remove();
+
+  if (!file) { zipPick = null; renderZipPick(); return; }
+  if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) {
+    zipPick = null; renderZipPick();
+    setZipStatus('الملف ده مش PDF.', 'err');
+    return;
+  }
+
+  zipPick = { file: file, name: file.name, size: file.size, pages: 0 };
+  renderZipPick();
+  try {
+    var doc = await PDFLib.PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: true });
+    zipPick.pages = doc.getPageCount();
+    renderZipPick();
+    if (!zipPick.pages) {
+      zipPick = null; renderZipPick();
+      setZipStatus('الملف مفيهوش صفحات.', 'err');
+    }
+  } catch (e) {
+    /* لو مقدرناش نعدّ الصفحات، الضغط نفسه هيقول المشكلة بالتفصيل */
+    console.error(e);
+  }
+}
+
+/* أكبر دقة صورة محطوطة جوه الصفحة (بالبكسل). لو الصفحة كلها فيكتور
+   (كلام مطبوع مثلًا) بيرجع 0، وساعتها بنرسم بالـmaxPx بتاع الاختيار. */
+async function pageNativeLongest(page) {
+  try {
+    var ops = await page.getOperatorList();
+    var OPS = pdfjsLib.OPS;
+    var best = 0;
+    for (var i = 0; i < ops.fnArray.length; i++) {
+      var fn = ops.fnArray[i];
+      var a = ops.argsArray[i];
+      var w = 0, h = 0;
+      if (fn === OPS.paintImageXObject || fn === OPS.paintJpegXObject) {
+        w = a[1]; h = a[2];
+      } else if (fn === OPS.paintInlineImageXObject || fn === OPS.paintInlineImageXObjectGroup) {
+        var d = a[0];
+        if (d && d.width) { w = d.width; h = d.height; }
+      }
+      if (typeof w === 'number' && typeof h === 'number') {
+        if (w > best) best = w;
+        if (h > best) best = h;
+      }
+    }
+    return best;
+  } catch (e) {
+    return 0;
+  }
+}
+
+/* بنرسم صفحة واحدة على كانفس وبنحوّلها JPEG */
+async function renderPageJpeg(page, pr) {
+  var vp1 = page.getViewport({ scale: 1 });
+  var native = await pageNativeLongest(page);
+  var target = native > 0 ? Math.min(pr.maxPx, native) : pr.maxPx;
+  var scale = Math.min(target / Math.max(vp1.width, vp1.height), 3);
+  var vp = page.getViewport({ scale: scale });
+  var w = Math.max(1, Math.round(vp.width));
+  var h = Math.max(1, Math.round(vp.height));
+  var canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  var ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, w, h);
+  try {
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    var blob = await canvasToJpegBlob(canvas, pr.q);
+    return blob;
+  } finally {
+    /* بنفك الكانفس على طول — ١٣٠ صفحة بتحتاج الذاكرة تتحرر */
+    canvas.width = 0; canvas.height = 0;
+    try { page.cleanup(); } catch (e) { /* مش مشكلة لو فشلت */ }
+  }
+}
+
+async function zipNow() {
+  if (!zipPick || zipBusy) return;
+  if (typeof pdfjsLib === 'undefined') {
+    setZipStatus('مكتبة قراءة الـPDF مش محمّلة. اتأكد إن فولدر vendor فيه pdf.min.js و pdf.worker.min.js.', 'err');
+    return;
+  }
+
+  var pr = ZIPQ[zipLevel];
+  zipBusy = true;
+  renderZipPick();
+  setZipStatus('');
+  $('zipResult').hidden = true;
+  $('zipResult').innerHTML = '';
+  var oldDl = document.querySelector('#zipSection .dl-link');
+  if (oldDl) oldDl.remove();
+
+  var task = null;
+  var pdf = null;
+  try {
+    showOverlay('بنفتح الملف…');
+    await nextFrame();
+
+    var buf = await zipPick.file.arrayBuffer();
+
+    /* مقاسات الصفحات من الأصل — عشان الـPDF الجديد يبقى بنفس مقاس الورق */
+    var src = await PDFLib.PDFDocument.load(buf, { ignoreEncryption: true });
+    var total = src.getPageCount();
+    if (!total) throw new Error('الملف مفيهوش صفحات.');
+    var boxes = [];
+    for (var i = 0; i < total; i++) {
+      var p = src.getPage(i);
+      var sz = p.getSize();
+      var rot = ((p.getRotation().angle % 360) + 360) % 360;
+      if (rot === 90 || rot === 270) boxes.push([sz.height, sz.width]);
+      else boxes.push([sz.width, sz.height]);
+    }
+
+    /* pdf.js بياخد نسخة من البيانات — الأصل بيفضل لـpdf-lib */
+    task = pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)), isEvalSupported: false });
+    pdf = await task.promise;
+
+    var out = await PDFLib.PDFDocument.create();
+    out.setTitle(CONFIG.appName + ' — نسخة مضغوطة');
+    out.setCreator(CONFIG.appName);
+    out.setProducer(CONFIG.appName);
+
+    for (var n = 0; n < total; n++) {
+      showOverlay('بنضغط الصفحة ' + arDigits(n + 1) + ' من ' + arDigits(total) + '…');
+      await nextFrame();
+      var page = await pdf.getPage(n + 1);
+      var jpeg = await renderPageJpeg(page, pr);
+      var img = await out.embedJpg(new Uint8Array(await jpeg.arrayBuffer()));
+      var bp = boxes[n];
+      var outPage = out.addPage([bp[0], bp[1]]);
+      outPage.drawImage(img, { x: 0, y: 0, width: bp[0], height: bp[1] });
+    }
+
+    showOverlay('بنحفظ الملف…');
+    await nextFrame();
+    var outBytes = await out.save();
+    var blob = new Blob([outBytes], { type: 'application/pdf' });
+
+    var base = zipPick.name.replace(/\.pdf$/i, '');
+    showZipResult({
+      blob: blob,
+      name: base + '-مضغوط.pdf',
+      before: zipPick.size,
+      after: blob.size,
+      pages: total
+    });
+  } catch (err) {
+    console.error(err);
+    var m = (err && err.message) ? err.message : 'حصلت مشكلة في الضغط. جرّب تاني.';
+    if (err && (err.name === 'PasswordException' || /password/i.test(m))) {
+      m = 'الملف محمي بكلمة سر. شيل الحماية الأول وبعدين جرّب تضغطه.';
+    } else if (/InvalidPDF|Invalid PDF structure/i.test(m)) {
+      m = 'مش قادر أفتح الملف — يمكن يكون تالف أو مش PDF سليم.';
+    }
+    setZipStatus(m, 'err');
+  } finally {
+    try { if (pdf) await pdf.destroy(); } catch (e) { /* خلاص */ }
+    try { if (task) await task.destroy(); } catch (e) { /* خلاص */ }
+    hideOverlay();
+    zipBusy = false;
+    renderZipPick();
+  }
+}
+
+/* بنقول الأرقام زي ما هي: قبل، بعد، والفرق — ولو الملف ما صغرش بنقولها صريح */
+function showZipResult(res) {
+  var box = $('zipResult');
+  var saved = res.before - res.after;
+  var pct = Math.round(saved / res.before * 100);
+  var smaller = res.after < res.before;
+  var barely = smaller && pct < 10;
+
+  box.innerHTML = '';
+
+  var rows = document.createElement('div');
+  rows.className = 'zr-rows';
+  function row(label, value, cls) {
+    var r = document.createElement('div');
+    r.className = 'zr-row';
+    var s = document.createElement('span');
+    s.textContent = label;
+    var b = document.createElement('b');
+    b.textContent = value;
+    if (cls) b.className = cls;
+    r.appendChild(s); r.appendChild(b);
+    rows.appendChild(r);
+  }
+  row('قبل الضغط', fmtSize(res.before));
+  row('بعد الضغط', fmtSize(res.after), smaller ? 'less' : 'more');
+  row('الفرق', (smaller ? '−' : '+') + arDigits(Math.abs(pct)) + '%', smaller ? 'less' : 'more');
+  box.appendChild(rows);
+
+  var msg = document.createElement('p');
+  msg.className = 'zr-msg';
+  if (!smaller) {
+    msg.className += ' err';
+    msg.textContent = 'الملف بعد الضغط ' + fmtSize(res.after) + '، يعني أكبر من الأصلي (' +
+      fmtSize(res.before) + '). الضغط مش بيفيد الملف ده — سيبه زي ما هو. الأفضل لو تحوّله PDF من الأول بحجم أقل، أو تسيبه أصلي وتشيل منه صفحات مش محتاجها.';
+  } else if (barely) {
+    msg.className += ' warn';
+    msg.textContent = 'الملف صغر ' + arDigits(Math.max(pct, 1)) + '% بس — يعني الفرق بسيط. غالبًا الملف كان مضغوط قبل كده، أو صفحاته قليلة التفاصيل. جرّب «قوي» لو محتاج أصغر، بس الوضوح هيقل.';
+  } else {
+    msg.className += ' ok';
+    msg.textContent = 'تم ✓ الملف صغر من ' + fmtSize(res.before) + ' لـ' + fmtSize(res.after) +
+      ' — وفّرت ' + arDigits(pct) + '% (' + res.pages + ' صفحة).';
+  }
+  box.appendChild(msg);
+
+  box.hidden = false;
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+  if (smaller) {
+    offerDownload(res.blob, res.name, box);
+    setZipStatus('تم ✓ ' + fmtSize(res.before) + ' ← ' + fmtSize(res.after), 'ok');
+  } else {
+    /* مش بننزّل ملف أكبر من الأصل تلقائيًا — بس بنسيب اللينك لو هو عايزه */
+    offerDownload(res.blob, res.name, box, true);
+    setZipStatus('الملف ما صغرش — سيبه أصلي.', 'err');
+  }
+}
+
+/* =====================================================================
    9) تلخيص المنهج
    المستخدم بيرفع PDF أو صور، الصفحة بتبعتهم للـWorker (Cloudflare)،
    والـWorker بيرجع نص الملخص. بعدين بنرسم الملخص على صفحات A4
@@ -2545,7 +2821,7 @@ function init() {
   /* اختيار حجم الملف */
   document.querySelectorAll('.q-btn[data-q]').forEach(function (b) {
     b.addEventListener('click', function () {
-      document.querySelectorAll('.q-btn').forEach(function (x) { x.classList.remove('is-on'); });
+      document.querySelectorAll('.q-btn[data-q]').forEach(function (x) { x.classList.remove('is-on'); });
       b.classList.add('is-on');
       quality = b.dataset.q;
       schedulePreview();
@@ -2554,6 +2830,24 @@ function init() {
 
   bindCornerEvents();
   buildBtn.addEventListener('click', buildPdf);
+
+  /* ضغط ملف PDF */
+  $('pickZipPdf').addEventListener('change', function (e) {
+    chooseZipFile(e.target.files && e.target.files[0]);
+    e.target.value = '';
+  });
+  document.querySelectorAll('.q-btn[data-z]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.q-btn[data-z]').forEach(function (x) { x.classList.remove('is-on'); });
+      b.classList.add('is-on');
+      zipLevel = b.dataset.z;
+      $('zipLevelHint').textContent = ZIPQ[zipLevel].note;
+    });
+  });
+  $('zipBtn').addEventListener('click', zipNow);
+  $('toZip').addEventListener('click', function () {
+    $('zipSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
 
   /* تلخيص المنهج */
   $('pickSumPdf').addEventListener('change', function (e) {
