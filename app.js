@@ -4090,7 +4090,8 @@ function chatStartNew(mode) {
   mode = mode === 'general' ? 'general' : 'site';
   /* شات جديد = محادثة جديدة في القايمة، والقديمة بتفضل محفوظة */
   var cur = chatCurrent();
-  if (cur && !cur.msgs.length) {
+  var curMode = cur && cur.mode === 'general' ? 'general' : 'site';
+  if (cur && !cur.msgs.length && !cur.ctx && curMode === mode) {
     chatListToggle(false);
     chatRender();
     return;
