@@ -5237,6 +5237,9 @@ function init() {
   /* شات مع المساعد */
   $('chatFab').addEventListener('click', function () {
     if (chatSheetIsOpen()) return;
+    /* الأيقونة الطايرة = مساعد الموقع دايماً، مش الشات العام */
+    var cur = chatCurrent();
+    if (cur && cur.mode === 'general') { chatStartNew('site'); return; }
     history.pushState({ inApp: true, screen: NAV.cur, sheet: 'chat' }, '', navHash(NAV.cur));
     openChatSheet();
   });
