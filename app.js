@@ -4112,7 +4112,12 @@ function chatStartNew(mode) {
   chatSave();
   chatListToggle(false);
   if (NAV.cur === 'chat') history.replaceState({ inApp: true, screen: 'chat' }, '', '#/chat');
-  chatRender();
+  if (!chatSheetIsOpen()) {
+    history.pushState({ inApp: true, screen: NAV.cur, sheet: 'chat' }, '', navHash(NAV.cur));
+    openChatSheet();
+  } else {
+    chatRender();
+  }
 }
 
 /* ---------- فتح شات مشترك من لينك ---------- */
@@ -5042,7 +5047,10 @@ function initNav() {
   if (first !== 'home') history.pushState({ inApp: true, screen: first, share: firstShare }, '', navHashFor(first, firstShare));
 
   document.querySelectorAll('[data-go]').forEach(function (b) {
-    b.addEventListener('click', function () { navGo(b.dataset.go); });
+    b.addEventListener('click', function () {
+      if (b.dataset.go === 'general') { chatStartNew('general'); return; }
+      navGo(b.dataset.go);
+    });
   });
   document.querySelectorAll('[data-back]').forEach(function (b) {
     b.addEventListener('click', navBack);
@@ -5274,7 +5282,6 @@ function init() {
   $('chatListBack').addEventListener('click', function () { chatListToggle(false); });
   $('chatListNew').addEventListener('click', function () { chatStartNew('site'); });
   $('chatGeneralBtn').addEventListener('click', function () { chatStartNew('general'); });
-  $('chatListGeneral').addEventListener('click', function () { chatStartNew('general'); });
   $('chatStartMine').addEventListener('click', function () {
     chatStartNew();
     setChatStatus('');
