@@ -1093,7 +1093,7 @@ function offerDownload(blob, filename, container, noAuto) {
   a.rel = 'noopener';
   a.textContent = noAuto ? 'نزّل الملف على أي حال' : 'اضغط هنا لو التحميل مش بدأ';
   a.className = 'dl-link';
-  a.style.cssText = 'display:block;margin:10px auto 0;text-align:center;color:#0b5c56;font-size:14px;';
+  a.style.cssText = 'display:block;margin:10px auto 0;text-align:center;color:#7ef2d8;font-size:14px;font-weight:600;';
   var host = container || statusEl.parentNode;
   var old = host.querySelector('.dl-link');
   if (old) old.remove();
