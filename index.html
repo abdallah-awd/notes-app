@@ -7,58 +7,229 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="مذكراتي">
 <title>مذكراتي — صور المحاضرات إلى PDF</title>
-<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Cpath d='M18 24h8l3-5h9l3 5h5v22H18z' fill='none' stroke='%23fff' stroke-width='4'/%3E%3Ccircle cx='32' cy='35' r='6' fill='none' stroke='%23fff' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css?v=20261220">
 </head>
 <body>
-<header class="topbar">
-  <h1 id="appName">مذكراتي</h1>
-  <p class="sub">صور المحاضرات ← ملف PDF واحد نضيف</p>
-  <button id="toZip" class="jump" type="button">اضغط PDF ↓</button>
-  <button id="toSum" class="jump" type="button">لخّص منهج ↓</button>
-</header>
 
 <main>
-  <section class="modes" aria-label="شكل الصفحات">
-    <button class="mode-btn is-on" data-mode="clean" type="button">
-      <span class="mode-title">أبيض وأسود نضيف</span>
-      <span class="mode-note">أوضح للقراءة والطباعة</span>
-    </button>
-    <button class="mode-btn" data-mode="color" type="button">
-      <span class="mode-title">ألوان أصلية</span>
-      <span class="mode-note">لو الورق فيه ألوان مهمة</span>
-    </button>
+
+  <!-- ===== الشاشة الأولى: كل خاصية بزرارها ===== -->
+  <section class="screen" id="s-home" data-screen="home">
+    <header class="home-head">
+      <h1 id="appName">مذكراتي</h1>
+      <p class="sub">اختار اللي انت عايزه</p>
+    </header>
+
+    <nav class="home-list" aria-label="خصائص التطبيق">
+      <button class="home-card" type="button" data-go="photo">
+        <span class="hc-ico" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.5h3l1.5-2h9L18 8.5h3v10H3z"/><circle cx="12" cy="13.5" r="3.4"/></svg></span>
+        <span class="hc-body">
+          <span class="hc-title">صور ← PDF واحد</span>
+          <span class="hc-note">صوّر ورق المحاضرات أو اختار صور، والتطبيق يقصّها ويوضّحها ويطلّع ملف واحد.</span>
+        </span>
+        <span class="hc-arrow" aria-hidden="true">‹</span>
+      </button>
+
+      <button class="home-card" type="button" data-go="files">
+        <span class="hc-ico" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg></span>
+        <span class="hc-body">
+          <span class="hc-title">ملفات جوه نفس الـPDF</span>
+          <span class="hc-note">ضيف PDF أو PowerPoint أو Word أو Excel، ويتحوّلوا لصفحات في نفس الملف.</span>
+        </span>
+        <span class="hc-arrow" aria-hidden="true">‹</span>
+      </button>
+
+      <button class="home-card" type="button" data-go="sum">
+        <span class="hc-ico" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3.5l1.7 4.8 4.8 1.7-4.8 1.7L11 16.5 9.3 11.7 4.5 10l4.8-1.7z"/><path d="M18.5 15l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z"/></svg></span>
+        <span class="hc-body">
+          <span class="hc-title">لخّص المنهج</span>
+          <span class="hc-note">ارفع PDF أو صور المنهج، واختار التركيز واللغة والطول، وتاخد ملخص في PDF.</span>
+        </span>
+        <span class="hc-arrow" aria-hidden="true">‹</span>
+      </button>
+
+      <button class="home-card" type="button" data-go="zip">
+        <span class="hc-ico" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16"/><path d="M8 6l4 4 4-4"/><path d="M8 18l4-4 4 4"/></svg></span>
+        <span class="hc-body">
+          <span class="hc-title">اضغط PDF</span>
+          <span class="hc-note">ملف محاضرات كبير مش عارف تبعته؟ صغّره بنفس الصفحات والترتيب.</span>
+        </span>
+        <span class="hc-arrow" aria-hidden="true">‹</span>
+      </button>
+    </nav>
   </section>
 
-  <section class="add-row one">
-    <button id="camBtn" class="big-btn primary" type="button">
-      <span class="ico">📷</span>
-      <span>صوّر الورقة</span>
-    </button>
-    <input id="camera" type="file" accept="image/*" capture="environment" hidden>
+  <!-- ===== شاشة: صور ← PDF ===== -->
+  <section class="screen" id="s-photo" data-screen="photo" hidden>
+    <div class="screen-head">
+      <button class="back-btn" type="button" data-back>
+        <span class="b-ico" aria-hidden="true">→</span>
+        <span>رجوع</span>
+      </button>
+      <h2 class="screen-title">صور ← PDF واحد</h2>
+    </div>
+    <p class="screen-sub">صوّر الورقة أو ضيف صور من المعرض. التطبيق يقصّ الورقة، يعدّل الميل والإضاءة، ويطلّع PDF واحد.</p>
+
+    <section class="modes" aria-label="شكل الصفحات">
+      <button class="mode-btn is-on" data-mode="clean" type="button">
+        <span class="mode-title">أبيض وأسود نضيف</span>
+        <span class="mode-note">أوضح للقراءة والطباعة</span>
+      </button>
+      <button class="mode-btn" data-mode="color" type="button">
+        <span class="mode-title">ألوان أصلية</span>
+        <span class="mode-note">لو الورق فيه ألوان مهمة</span>
+      </button>
+    </section>
+
+    <section class="add-row one">
+      <button id="camBtn" class="big-btn primary" type="button">
+        <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.5h3l1.5-2h9L18 8.5h3v10H3z"/><circle cx="12" cy="13.5" r="3.4"/></svg></span>
+        <span>صوّر الورقة</span>
+      </button>
+      <input id="camera" type="file" accept="image/*" capture="environment" hidden>
+    </section>
+
+    <section class="add-row one">
+      <label class="big-btn" for="pickImages">
+        <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg></span>
+        <span>إضافة صور من المعرض</span>
+      </label>
+      <input id="pickImages" type="file" accept="image/*" multiple hidden>
+    </section>
+
+    <div class="shared-slot" data-slot="photo"></div>
   </section>
 
-  <section class="add-row">
-    <label class="big-btn" for="pickImages">
-      <span class="ico">🖼️</span>
-      <span>إضافة صور</span>
-    </label>
-    <input id="pickImages" type="file" accept="image/*" multiple hidden>
-    <label class="big-btn" for="pickPdf">
-      <span class="ico">📄</span>
-      <span>إضافة PDF</span>
-    </label>
-    <input id="pickPdf" type="file" accept="application/pdf,.pdf" multiple hidden>
+  <!-- ===== شاشة: ملفات جوه نفس الـPDF ===== -->
+  <section class="screen" id="s-files" data-screen="files" hidden>
+    <div class="screen-head">
+      <button class="back-btn" type="button" data-back>
+        <span class="b-ico" aria-hidden="true">→</span>
+        <span>رجوع</span>
+      </button>
+      <h2 class="screen-title">ملفات جوه نفس الـPDF</h2>
+    </div>
+    <p class="screen-sub">اختار ملف PDF أو PowerPoint أو Word أو Excel، والتطبيق يحوّله لصفحات ويضيفها في آخر القائمة — ترتّبها زي ما تحب.</p>
+
+    <section class="add-row">
+      <label class="big-btn" for="pickPdf">
+        <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg></span>
+        <span>إضافة PDF</span>
+      </label>
+      <input id="pickPdf" type="file" accept="application/pdf,.pdf" multiple hidden>
+      <label class="big-btn" for="pickDoc">
+        <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11M15 9v11"/></svg></span>
+        <span>PowerPoint / Word / Excel</span>
+      </label>
+      <input id="pickDoc" type="file" multiple hidden
+        accept=".pptx,.docx,.xlsx,.xls,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel">
+    </section>
+
+    <div class="shared-slot" data-slot="files"></div>
   </section>
 
-  <section class="add-row">
-    <label class="big-btn" for="pickDoc">
-      <span class="ico">📊</span>
-      <span>PowerPoint / Word / Excel</span>
-    </label>
-    <input id="pickDoc" type="file" multiple hidden
-      accept=".pptx,.docx,.xlsx,.xls,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel">
+  <!-- ===== شاشة: تلخيص المنهج ===== -->
+  <section class="screen" id="s-sum" data-screen="sum" hidden>
+    <div class="screen-head">
+      <button class="back-btn" type="button" data-back>
+        <span class="b-ico" aria-hidden="true">→</span>
+        <span>رجوع</span>
+      </button>
+      <h2 class="screen-title">لخّص المنهج</h2>
+    </div>
+
+    <section class="sum screen-body" id="sumSection" aria-label="تلخيص المنهج">
+      <p class="sum-sub">ارفع ملف PDF أو صور ورق المنهج، والتطبيق يرجّعلك ملخص جاهز في ملف PDF.</p>
+
+      <div class="add-row">
+        <label class="big-btn" for="pickSumPdf">
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg></span>
+          <span>ملف PDF</span>
+        </label>
+        <input id="pickSumPdf" type="file" accept="application/pdf,.pdf" multiple hidden>
+        <label class="big-btn" for="pickSumImg">
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg></span>
+          <span>صور المنهج</span>
+        </label>
+        <input id="pickSumImg" type="file" accept="image/*" multiple hidden>
+      </div>
+
+      <ul id="sumList" class="sum-list" hidden></ul>
+      <p class="sum-focus-hint sum-size-hint">الحد الأقصى للملفات هو ٦٠ ميجا إجماليًا في المرة الواحدة. الملفات الكبيرة بتتقسم تلقائيًا لأجزاء صغيرة للتلخيص.</p>
+
+      <div class="sum-focus">
+        <label for="sumFocus">تحب الملخص يركّز على إيه؟ <span>(اختياري)</span></label>
+        <textarea id="sumFocus" dir="auto" rows="3" maxlength="500"
+          placeholder="مثال: ركّز على التعريفات، أو اكتب الملخص بالإنجليزي"></textarea>
+        <p class="sum-focus-hint">اكتب طلبك عن محتوى الملخص أو لغته. التطبيق هيفضل يلخّص الملفات اللي رفعتها.</p>
+      </div>
+
+      <div class="quality sum-length">
+        <div class="q-head">
+          <span class="q-title">الملخص يطلع قد إيه؟</span>
+          <span id="sumLenHint" class="q-size">صفحتين</span>
+        </div>
+        <div class="q-btns">
+          <button class="q-btn" data-len="short" type="button"><b>صفحة</b><span>سريع</span></button>
+          <button class="q-btn is-on" data-len="medium" type="button"><b>صفحتين</b><span>متوازن</span></button>
+          <button class="q-btn" data-len="long" type="button"><b>٣ صفحات</b><span>تفصيل</span></button>
+        </div>
+      </div>
+
+      <button id="sumBtn" class="big-btn build" type="button" disabled>لخّص دلوقتي</button>
+      <p id="sumStatus" class="status" role="status" aria-live="polite"></p>
+      <p class="sum-privacy">الملفات اللي بترفعها للتلخيص بتتبعت لجوجل عشان تتلخّص. على الحساب المجاني جوجل ممكن تستخدمها في تحسين خدماتها.</p>
+    </section>
   </section>
 
+  <!-- ===== شاشة: ضغط PDF ===== -->
+  <section class="screen" id="s-zip" data-screen="zip" hidden>
+    <div class="screen-head">
+      <button class="back-btn" type="button" data-back>
+        <span class="b-ico" aria-hidden="true">→</span>
+        <span>رجوع</span>
+      </button>
+      <h2 class="screen-title">اضغط PDF</h2>
+    </div>
+
+    <section class="sum screen-body" id="zipSection" aria-label="ضغط ملف PDF">
+      <p class="sum-sub">عندك ملف محاضرات ٥٠–٦٠ ميجا وبيتقل لما تبعته؟ اختاره هنا والتطبيق يصغّره، وانت تختار توصل لحد فين في الوضوح.</p>
+
+      <div class="add-row one">
+        <label class="big-btn" for="pickZipPdf">
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16"/><path d="M8 6l4 4 4-4"/><path d="M8 18l4-4 4 4"/></svg></span>
+          <span>اختار ملف PDF</span>
+        </label>
+        <input id="pickZipPdf" type="file" accept="application/pdf,.pdf" hidden>
+      </div>
+
+      <p id="zipFile" class="zip-file" hidden></p>
+
+      <div class="quality zip-level">
+        <div class="q-head">
+          <span class="q-title">مستوى الضغط</span>
+          <span id="zipLevelHint" class="q-size">متوازن</span>
+        </div>
+        <div class="q-btns">
+          <button class="q-btn" data-z="light" type="button"><b>خفيف</b><span>أوضح</span></button>
+          <button class="q-btn is-on" data-z="balanced" type="button"><b>متوسط</b><span>متوازن</span></button>
+          <button class="q-btn" data-z="strong" type="button"><b>قوي</b><span>أصغر</span></button>
+        </div>
+      </div>
+
+      <p class="zip-warn">الضغط بيحوّل كل صفحة لصورة. يعني بعد كده <b>مش هتقدر تحدد كلام ولا تدوّر جواه</b>. بينفع جدًا مع الورق المصوّر والسلايدات المصوّرة، وأقل مع الملفات اللي كلها كلام مطبوع — دي ممكن تطلع أكبر من الأصل.</p>
+
+      <button id="zipBtn" class="big-btn build" type="button" disabled>اضغط الملف</button>
+      <p id="zipStatus" class="status" role="status" aria-live="polite"></p>
+      <div id="zipResult" class="zip-result" role="status" aria-live="polite" hidden></div>
+    </section>
+  </section>
+
+</main>
+
+<!-- ===== الملفات المضافة + الحجم + زرار الإنشاء: بيتنقل بين شاشة الصور وشاشة الملفات ===== -->
+<div id="builderShared" class="builder-shared" hidden>
   <div id="listWrap" class="list-wrap is-empty">
     <p class="empty-msg" id="emptyMsg">مفيش حاجة لسه.<br>صوّر الورقة أو ضيف صور من المعرض.</p>
     <ul id="list" class="list"></ul>
@@ -80,84 +251,7 @@
     <button id="buildBtn" class="big-btn build" type="button" disabled>إنشاء ملف PDF</button>
     <p id="status" class="status" role="status" aria-live="polite"></p>
   </section>
-
-  <section class="sum" id="zipSection" aria-label="ضغط ملف PDF">
-    <h2 class="sum-title">ضغط ملف PDF</h2>
-    <p class="sum-sub">عندك ملف محاضرات ٥٠–٦٠ ميجا وبيتقل لما تبعته؟ اختاره هنا والتطبيق يصغّره، وانت تختار توصل لحد فين في الوضوح.</p>
-
-    <div class="add-row one">
-      <label class="big-btn" for="pickZipPdf">
-        <span class="ico">🗜️</span>
-        <span>اختار ملف PDF</span>
-      </label>
-      <input id="pickZipPdf" type="file" accept="application/pdf,.pdf" hidden>
-    </div>
-
-    <p id="zipFile" class="zip-file" hidden></p>
-
-    <div class="quality zip-level">
-      <div class="q-head">
-        <span class="q-title">مستوى الضغط</span>
-        <span id="zipLevelHint" class="q-size">متوازن</span>
-      </div>
-      <div class="q-btns">
-        <button class="q-btn" data-z="light" type="button"><b>خفيف</b><span>أوضح</span></button>
-        <button class="q-btn is-on" data-z="balanced" type="button"><b>متوسط</b><span>متوازن</span></button>
-        <button class="q-btn" data-z="strong" type="button"><b>قوي</b><span>أصغر</span></button>
-      </div>
-    </div>
-
-    <p class="zip-warn">الضغط بيحوّل كل صفحة لصورة. يعني بعد كده <b>مش هتقدر تحدد كلام ولا تدوّر جواه</b>. بينفع جدًا مع الورق المصوّر والسلايدات المصوّرة، وأقل مع الملفات اللي كلها كلام مطبوع — دي ممكن تطلع أكبر من الأصل.</p>
-
-    <button id="zipBtn" class="big-btn build" type="button" disabled>اضغط الملف</button>
-    <p id="zipStatus" class="status" role="status" aria-live="polite"></p>
-    <div id="zipResult" class="zip-result" role="status" aria-live="polite" hidden></div>
-  </section>
-
-  <section class="sum" id="sumSection" aria-label="تلخيص المنهج">
-    <h2 class="sum-title">لخّص المنهج</h2>
-    <p class="sum-sub">ارفع ملف PDF أو صور ورق المنهج، والتطبيق يرجّعلك ملخص جاهز في ملف PDF.</p>
-
-    <div class="add-row">
-      <label class="big-btn" for="pickSumPdf">
-        <span class="ico">📄</span>
-        <span>ملف PDF</span>
-      </label>
-      <input id="pickSumPdf" type="file" accept="application/pdf,.pdf" multiple hidden>
-      <label class="big-btn" for="pickSumImg">
-        <span class="ico">🖼️</span>
-        <span>صور المنهج</span>
-      </label>
-      <input id="pickSumImg" type="file" accept="image/*" multiple hidden>
-    </div>
-
-    <ul id="sumList" class="sum-list" hidden></ul>
-    <p class="sum-focus-hint sum-size-hint">الحد الأقصى للملفات هو ٦٠ ميجا إجماليًا في المرة الواحدة. الملفات الكبيرة بتتقسم تلقائيًا لأجزاء صغيرة للتلخيص.</p>
-
-    <div class="sum-focus">
-      <label for="sumFocus">تحب الملخص يركّز على إيه؟ <span>(اختياري)</span></label>
-      <textarea id="sumFocus" dir="auto" rows="3" maxlength="500"
-        placeholder="مثال: ركّز على التعريفات، أو اكتب الملخص بالإنجليزي"></textarea>
-      <p class="sum-focus-hint">اكتب طلبك عن محتوى الملخص أو لغته. التطبيق هيفضل يلخّص الملفات اللي رفعتها.</p>
-    </div>
-
-    <div class="quality sum-length">
-      <div class="q-head">
-        <span class="q-title">الملخص يطلع قد إيه؟</span>
-        <span id="sumLenHint" class="q-size">صفحتين</span>
-      </div>
-      <div class="q-btns">
-        <button class="q-btn" data-len="short" type="button"><b>صفحة</b><span>سريع</span></button>
-        <button class="q-btn is-on" data-len="medium" type="button"><b>صفحتين</b><span>متوازن</span></button>
-        <button class="q-btn" data-len="long" type="button"><b>٣ صفحات</b><span>تفصيل</span></button>
-      </div>
-    </div>
-
-    <button id="sumBtn" class="big-btn build" type="button" disabled>لخّص دلوقتي</button>
-    <p id="sumStatus" class="status" role="status" aria-live="polite"></p>
-    <p class="sum-privacy">الملفات اللي بترفعها للتلخيص بتتبعت لجوجل عشان تتلخّص. على الحساب المجاني جوجل ممكن تستخدمها في تحسين خدماتها.</p>
-  </section>
-</main>
+</div>
 
 <div id="overlay" class="overlay" hidden>
   <div class="overlay-box">
@@ -209,6 +303,6 @@
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="vendor/pdf.min.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=20261220"></script>
 </body>
 </html>

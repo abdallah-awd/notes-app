@@ -2793,10 +2793,133 @@ async function buildSummaryPdf(text) {
   return { blob: new Blob([outBytes], { type: 'application/pdf' }), pages: out.getPageCount() };
 }
 
+/* =====================================================================
+   10) الشاشات والتنقل
+   الشاشة الأولى فيها زرار لكل خاصية، وكل خاصية ليها شاشتها.
+   التنقل بالـhash (#/photo، #/files، #/sum، #/zip) عشان زرار الرجوع
+   بتاع الموبايل يرجع للشاشة الأولى، ومش يخرج من التطبيق وهو جوه خاصية.
+   ===================================================================== */
+var NAV = {
+  names: ['home', 'photo', 'files', 'sum', 'zip'],
+  titles: {
+    home: 'مذكراتي',
+    photo: 'صور ← PDF واحد',
+    files: 'ملفات جوه نفس الـPDF',
+    sum: 'لخّص المنهج',
+    zip: 'اضغط PDF'
+  },
+  cur: 'home'
+};
+
+function navHash(name) { return name === 'home' ? '#/' : '#/' + name; }
+
+function navScreenFromHash() {
+  var h = (location.hash || '').replace(/^#\/?/, '');
+  return NAV.names.indexOf(h) > -1 ? h : 'home';
+}
+
+/* نافذة أو شغل شغّال دلوقتي؟ الرجوع لازم يقفلها بدل ما يسيبه معلّقة */
+function navBlockedByWork() {
+  return !overlay.hidden;
+}
+
+/* الملفات والحجم وزرار الإنشاء بيتنقلوا بين شاشة الصور وشاشة الملفات،
+   فالحالة واحدة ومفيش نسختين من القائمة. */
+function navPlaceShared(name) {
+  var block = $('builderShared');
+  if (!block) return;
+  var slot = document.querySelector('.shared-slot[data-slot="' + name + '"]');
+  if (name !== 'photo' && name !== 'files') return;  /* سايبه مكانه */
+  if (!slot) return;
+  if (block.parentNode !== slot) slot.appendChild(block);
+  block.hidden = false;
+
+  var empty = $('emptyMsg');
+  if (empty) {
+    empty.innerHTML = name === 'files'
+      ? 'مفيش ملفات لسه.<br>اختار PDF أو PowerPoint أو Word أو Excel من فوق.'
+      : 'مفيش حاجة لسه.<br>صوّر الورقة أو ضيف صور من المعرض.';
+  }
+}
+
+function navApply(name) {
+  NAV.cur = name;
+  NAV.names.forEach(function (n) {
+    var el = document.getElementById('s-' + n);
+    if (el) el.hidden = (n !== name);
+  });
+  document.body.setAttribute('data-screen', name);
+  if (name === 'photo' || name === 'files') navPlaceShared(name);
+  document.title = name === 'home'
+    ? CONFIG.appName + ' — صور المحاضرات إلى PDF'
+    : NAV.titles[name] + ' — ' + CONFIG.appName;
+  /* أول الشاشة من فوق */
+  window.scrollTo(0, 0);
+}
+
+function navGo(name) {
+  if (NAV.names.indexOf(name) < 0) name = 'home';
+  if (name === NAV.cur) { navApply(name); return; }
+  history.pushState({ inApp: true, screen: name }, '', navHash(name));
+  navApply(name);
+}
+
+/* الرجوع: نقفل أي حاجة مفتوحة الأول، وبعدين نرجع خطوة في تاريخ التطبيق */
+function navBack() {
+  if (cam) { closeCamera(); return; }
+  if (ce) { closeCornerEditor(false); return; }
+  if (navBlockedByWork()) return;   /* فيه شغل شغّال — منسيبش الشاشة في نصه */
+  if (NAV.cur === 'home') { navApply('home'); return; }
+  if (history.state && history.state.inApp && history.length > 1) history.back();
+  else navGo('home');
+}
+
+function initNav() {
+  var first = navScreenFromHash();
+  /* بنضمن إن تحت أي شاشة خاصية فيه دايمًا الشاشة الأولى،
+     حتى لو التطبيق اتفتح على لينك لشاشة جوه. */
+  history.replaceState({ inApp: true, screen: 'home' }, '', '#/');
+  if (first !== 'home') history.pushState({ inApp: true, screen: first }, '', navHash(first));
+
+  document.querySelectorAll('[data-go]').forEach(function (b) {
+    b.addEventListener('click', function () { navGo(b.dataset.go); });
+  });
+  document.querySelectorAll('[data-back]').forEach(function (b) {
+    b.addEventListener('click', navBack);
+  });
+
+  /* لو حد غيّر اللينك بإيده (#/zip مثلاً) أو رابط جوه الصفحة */
+  window.addEventListener('hashchange', function () {
+    var name = navScreenFromHash();
+    if (name === NAV.cur) return;
+    history.replaceState({ inApp: true, screen: name }, '', navHash(name));
+    navApply(name);
+  });
+
+  /* نفضل على نفس الشاشة (بنسجّل الشاشة من جديد فوق التاريخ) */
+  function navHold() {
+    history.pushState({ inApp: true, screen: NAV.cur }, '', navHash(NAV.cur));
+  }
+
+  window.addEventListener('popstate', function (e) {
+    if (cam) { closeCamera(); navHold(); return; }
+    if (ce) { closeCornerEditor(false); navHold(); return; }
+    if (navBlockedByWork()) { navHold(); return; }
+
+    var st = e.state;
+    var known = st && st.inApp && NAV.names.indexOf(st.screen) > -1;
+    var name = known ? st.screen : navScreenFromHash();
+    if (!known) history.replaceState({ inApp: true, screen: name }, '', navHash(name));
+    navApply(name);
+  });
+
+  navApply(first);
+}
+
 /* ---------- التشغيل ---------- */
 function init() {
+  initNav();
   $('appName').textContent = CONFIG.appName;
-  document.title = CONFIG.appName + ' — صور المحاضرات إلى PDF';
   var t = document.querySelector('meta[name="apple-mobile-web-app-title"]');
   if (t) t.setAttribute('content', CONFIG.appName);
 
@@ -2845,9 +2968,6 @@ function init() {
     });
   });
   $('zipBtn').addEventListener('click', zipNow);
-  $('toZip').addEventListener('click', function () {
-    $('zipSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
 
   /* تلخيص المنهج */
   $('pickSumPdf').addEventListener('change', function (e) {
@@ -2867,9 +2987,6 @@ function init() {
     });
   });
   $('sumBtn').addEventListener('click', summarizeNow);
-  $('toSum').addEventListener('click', function () {
-    $('sumSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
   renderSum();
   render();
   if (!PDFLib) {
