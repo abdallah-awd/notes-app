@@ -711,3 +711,40 @@ body.chat-open{overflow:hidden}
 .add-row.three .big-btn{font-size:14.5px;padding:12px 6px;gap:6px;flex-direction:column;line-height:1.15}
 .add-row.three .big-btn .ico{font-size:19px}
 .add-row.three .big-btn .ico svg{width:22px;height:22px}
+
+/* ===== قايمة المحادثات ===== */
+.chat-actions{flex-wrap:wrap}
+.chat-panel.is-list .chat-log,
+.chat-panel.is-list .chat-suggest,
+.chat-panel.is-list .chat-compose,
+.chat-panel.is-list .chat-att-list,
+.chat-panel.is-list .chat-rec,
+.chat-panel.is-list .chat-status,
+.chat-panel.is-list .chat-retry,
+.chat-panel.is-list .chat-actions,
+.chat-panel.is-list .chat-share,
+.chat-panel.is-list #chatShared{display:none !important}
+
+.chat-list{display:flex;flex-direction:column;gap:10px;flex:1 1 auto;min-height:0}
+.chat-list[hidden]{display:none}
+.chat-list-head{display:flex;align-items:center;gap:10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.chat-list-h{flex:1 1 auto;margin:0;font-size:16px;font-weight:800;text-align:center}
+.chat-list-new{
+  min-height:36px;padding:0 12px;border-radius:999px;border:1.5px solid rgba(157,255,139,.5);
+  background:rgba(34,197,94,.16);color:#d7ffd0;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;
+}
+.chat-list-rows{display:flex;flex-direction:column;gap:8px;overflow-y:auto;padding:4px 0}
+.chat-list-empty{color:var(--muted);font-size:13px;text-align:center;padding:24px 8px;line-height:1.7}
+.chat-list-row{
+  display:flex;align-items:center;gap:10px;width:100%;text-align:right;
+  padding:11px 12px;border-radius:14px;border:1.5px solid var(--line);
+  background:rgba(255,255,255,.05);color:var(--ink);font:inherit;cursor:pointer;
+}
+.chat-list-row.is-on{border-color:rgba(157,255,139,.55);background:rgba(34,197,94,.14)}
+.chat-list-main{display:flex;flex-direction:column;gap:3px;flex:1 1 auto;min-width:0}
+.chat-list-title{font-size:14px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-list-meta{font-size:11.5px;color:var(--muted)}
+.chat-list-del{
+  flex:0 0 auto;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  border:1.5px solid rgba(255,143,163,.4);color:var(--danger);font-size:12px;
+}

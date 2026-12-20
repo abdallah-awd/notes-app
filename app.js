@@ -3235,7 +3235,6 @@ var CHAT = {
   shareMaxChars: 3600    /* أقصى طول للينك (بعض البرامج بتقطع اللينكات الطويلة) */
 };
 
-var chatMsgs = [];       /* [{r:'u'|'a', t:'', at:''}] */
 var chatBusy = false;
 var chatShared = null;   /* {m:[{r,t}]} لو الشاشة فاتحة شات مشترك (قراءة بس) */
 var chatNewArmed = false;
@@ -3248,24 +3247,309 @@ function chatSave() {
   } catch (e) { /* التخزين مقفول (تصفح خاص) — الشات بيفضل في الذاكرة بس */ }
 }
 
-function chatLoad() {
-  var raw = null;
-  try { raw = localStorage.getItem(CHAT.storageKey); } catch (e) { raw = null; }
-  if (!raw) return;
-  try {
-    var data = JSON.parse(raw);
-    var list = data && Array.isArray(data.m) ? data.m : [];
-    chatMsgs = list.map(function (m) {
-      return {
-        r: m && m.r === 'a' ? 'a' : 'u',
-        t: String(m && m.t || ''),
-        at: String(m && m.at || '')
-      };
-    }).filter(function (m) { return m.t; });
-  } catch (e) { chatMsgs = []; }
+/* =====================================================================
+   تخزين الشات: أكتر من محادثة + مرفقات بتفضل معاها
+   - قايمة المحادثات في localStorage (نص بس، خفيف).
+   - مرفقات المحادثة (PDF/صور) في IndexedDB لأن حجمها أكبر من حد
+     localStorage؛ ولو المتصفح قافل التخزين بترجع للذاكرة بس.
+   ===================================================================== */
+var CHATS = { key: 'notes-app.chats.v2', list: [], curId: null, legacyKey: 'notes-app.chat.v1' };
+var chatMsgs = [];       /* رسايل المحادثة الحالية (نفس مصفوفة المحادثة) */
+
+function chatUid() {
+  return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
 
-/* ---------- تشفير اللينك (ضغط + base64url) ---------- */
+function chatCurrent() {
+  for (var i = 0; i < CHATS.list.length; i++) {
+    if (CHATS.list[i].id === CHATS.curId) return CHATS.list[i];
+  }
+  return null;
+}
+
+function chatTitleOf(c) {
+  if (!c) return 'محادثة';
+  var first = null;
+  for (var i = 0; i < c.msgs.length; i++) {
+    if (c.msgs[i].r === 'u' && c.msgs[i].t) { first = c.msgs[i].t; break; }
+  }
+  var t = first || (c.msgs[0] && c.msgs[0].t) || '';
+  t = String(t).replace(/\s+/g, ' ').trim();
+  if (!t) return 'محادثة جديدة';
+  return t.length > 42 ? t.slice(0, 42) + '…' : t;
+}
+
+function chatDateOf(c) {
+  var iso = c.at || (c.msgs[0] && c.msgs[0].at) || '';
+  var d = iso ? new Date(iso) : null;
+  if (!d || isNaN(d.getTime())) return '';
+  try {
+    return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
+  } catch (e) {
+    return d.toISOString().slice(0, 10);
+  }
+}
+
+function chatSave() {
+  var c = chatCurrent();
+  if (c) {
+    c.msgs = chatMsgs;
+    c.updatedAt = new Date().toISOString();
+  }
+  /* المحادثات الفاضية مش بتتحفظ في القايمة */
+  var keep = CHATS.list.filter(function (x) { return (x.msgs && x.msgs.length) || x.id === CHATS.curId; });
+  CHATS.list = keep;
+  try {
+    localStorage.setItem(CHATS.key, JSON.stringify({
+      v: 2,
+      cur: CHATS.curId,
+      chats: CHATS.list.map(function (x) {
+        return {
+          id: x.id,
+          at: x.at,
+          updatedAt: x.updatedAt || x.at,
+          msgs: (x.msgs || []).slice(-160).map(function (m) {
+            var o = { r: m.r, t: m.t, at: m.at };
+            if (m.att) o.att = m.att;
+            if (m.voice) o.voice = 1;
+            return o;
+          })
+        };
+      })
+    }));
+  } catch (e) { /* التخزين مقفول — الشات بيفضل في الذاكرة بس */ }
+}
+
+function chatLoad() {
+  var raw = null;
+  try { raw = localStorage.getItem(CHATS.key); } catch (e) { raw = null; }
+
+  if (raw) {
+    try {
+      var data = JSON.parse(raw);
+      CHATS.list = (data && Array.isArray(data.chats) ? data.chats : []).map(function (c) {
+        return {
+          id: String(c.id || chatUid()),
+          at: String(c.at || ''),
+          updatedAt: String(c.updatedAt || c.at || ''),
+          msgs: (Array.isArray(c.msgs) ? c.msgs : []).map(function (m) {
+            return {
+              r: m && m.r === 'a' ? 'a' : 'u',
+              t: String(m && m.t || ''),
+              at: String(m && m.at || ''),
+              att: Array.isArray(m && m.att) ? m.att : null,
+              voice: m && m.voice ? 1 : 0
+            };
+          }).filter(function (m) { return m.t; })
+        };
+      });
+      CHATS.curId = data && data.cur ? String(data.cur) : null;
+    } catch (e) { CHATS.list = []; CHATS.curId = null; }
+  }
+
+  /* ترقية من النسخة القديمة (شات واحد) */
+  if (!CHATS.list.length) {
+    var legacy = null;
+    try { legacy = localStorage.getItem(CHATS.legacyKey); } catch (e) { legacy = null; }
+    if (legacy) {
+      try {
+        var old = JSON.parse(legacy);
+        var msgs = (old && Array.isArray(old.m) ? old.m : []).map(function (m) {
+          return {
+            r: m && m.r === 'a' ? 'a' : 'u',
+            t: String(m && m.t || ''),
+            at: String(m && m.at || '')
+          };
+        }).filter(function (m) { return m.t; });
+        if (msgs.length) {
+          CHATS.list.push({ id: chatUid(), at: msgs[0].at || new Date().toISOString(), updatedAt: new Date().toISOString(), msgs: msgs });
+        }
+      } catch (e) { }
+    }
+  }
+
+  if (!CHATS.list.length) {
+    CHATS.list.push({ id: chatUid(), at: new Date().toISOString(), updatedAt: new Date().toISOString(), msgs: [] });
+  }
+  var cur = chatCurrent() || CHATS.list[0];
+  CHATS.curId = cur.id;
+  chatMsgs = cur.msgs;
+  chatRestoreAtts();
+}
+
+/* ---------- مرفقات المحادثة في IndexedDB ---------- */
+var ATTDB = { name: 'notes-app-atts', store: 'atts', db: null };
+
+function attOpen() {
+  return new Promise(function (resolve, reject) {
+    if (ATTDB.db) return resolve(ATTDB.db);
+    if (typeof indexedDB === 'undefined') return reject(new Error('no idb'));
+    var req;
+    try { req = indexedDB.open(ATTDB.name, 1); } catch (e) { return reject(e); }
+    req.onupgradeneeded = function () {
+      var db = req.result;
+      if (!db.objectStoreNames.contains(ATTDB.store)) db.createObjectStore(ATTDB.store);
+    };
+    req.onsuccess = function () { ATTDB.db = req.result; resolve(ATTDB.db); };
+    req.onerror = function () { reject(req.error || new Error('idb error')); };
+  });
+}
+
+function attTx(mode, fn) {
+  return attOpen().then(function (db) {
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(ATTDB.store, mode);
+      var store = tx.objectStore(ATTDB.store);
+      var out = fn(store);
+      tx.oncomplete = function () { resolve(out && out.result !== undefined ? out.result : out); };
+      tx.onerror = function () { reject(tx.error || new Error('idb tx')); };
+      tx.onabort = function () { reject(tx.error || new Error('idb abort')); };
+    });
+  });
+}
+
+function attKey(chatId, msgIndex) { return chatId + '|' + msgIndex; }
+
+async function attSave(chatId, msgIndex, files) {
+  if (!files || !files.length) return;
+  try {
+    await attTx('readwrite', function (store) { store.put(files, attKey(chatId, msgIndex)); });
+  } catch (e) { console.error(e); }
+}
+
+async function attLoadLast(chatId) {
+  try {
+    var keys = await attTx('readonly', function (store) { return store.getAllKeys(); });
+    if (!keys || !keys.length) return null;
+    var mine = keys.filter(function (k) { return String(k).indexOf(chatId + '|') === 0; })
+      .sort(function (a, b) { return parseInt(String(a).split('|')[1], 10) - parseInt(String(b).split('|')[1], 10); });
+    if (!mine.length) return null;
+    var last = mine[mine.length - 1];
+    var val = await attTx('readonly', function (store) { return store.get(last); });
+    return Array.isArray(val) ? val : null;
+  } catch (e) { return null; }
+}
+
+async function attDeleteChat(chatId) {
+  try {
+    var keys = await attTx('readonly', function (store) { return store.getAllKeys(); });
+    var mine = (keys || []).filter(function (k) { return String(k).indexOf(chatId + '|') === 0; });
+    for (var i = 0; i < mine.length; i++) {
+      await attTx('readwrite', function (store) { store.delete(mine[i]); });
+    }
+  } catch (e) { }
+}
+
+/* بنرجّع مرفقات آخر رسالة فيها مرفقات، عشان الأسئلة الجديدة تلاقيها */
+async function chatRestoreAtts() {
+  var c = chatCurrent();
+  if (!c) return;
+  var idx = -1;
+  for (var i = c.msgs.length - 1; i >= 0; i--) {
+    if (c.msgs[i].att && c.msgs[i].att.length) { idx = i; break; }
+  }
+  if (idx < 0) { chatLastFiles = null; return; }
+  var files = await attLoadLast(c.id);
+  chatLastFiles = files && files.length ? files : null;
+  if (!chatLastFiles) {
+    /* المرفق مش موجود (مساحة المتصفح اتمسحت أو المحادثة قديمة) */
+    setChatStatus('مرفقات المحادثة دي مش محفوظة على الجهاز — لو محتاج تسأل عنها تاني ارفعها من جديد.', 'err');
+  }
+}
+
+/* ---------- قايمة المحادثات ---------- */
+function chatListToggle(open) {
+  var wrap = $('chatListWrap');
+  if (!wrap) return;
+  wrap.hidden = !open;
+  $('chatPanel').classList.toggle('is-list', !!open);
+  if (open) chatRenderList();
+}
+
+function chatRenderList() {
+  var box = $('chatListRows');
+  if (!box) return;
+  box.innerHTML = '';
+  var rows = CHATS.list.filter(function (c) { return c.msgs.length; });
+  rows.sort(function (a, b) {
+    return String(b.updatedAt || b.at).localeCompare(String(a.updatedAt || a.at));
+  });
+  if (!rows.length) {
+    var empty = document.createElement('p');
+    empty.className = 'chat-list-empty';
+    empty.textContent = 'مفيش محادثات محفوظة لسه. ابدأ محادثة جديدة وابعت أول سؤال.';
+    box.appendChild(empty);
+    return;
+  }
+  rows.forEach(function (c) {
+    var row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'chat-list-row' + (c.id === CHATS.curId ? ' is-on' : '');
+    var main = document.createElement('span');
+    main.className = 'chat-list-main';
+    var t = document.createElement('b');
+    t.className = 'chat-list-title';
+    t.textContent = chatTitleOf(c);
+    var meta = document.createElement('span');
+    meta.className = 'chat-list-meta';
+    meta.textContent = chatDateOf(c) + ' · ' + arDigits(c.msgs.length) + ' رسالة' +
+      (c.msgs.some(function (m) { return m.att && m.att.length; }) ? ' · 📎' : '');
+    main.appendChild(t);
+    main.appendChild(meta);
+    row.appendChild(main);
+    row.addEventListener('click', function () { chatOpenChat(c.id); });
+
+    var del = document.createElement('span');
+    del.className = 'chat-list-del';
+    del.setAttribute('role', 'button');
+    del.setAttribute('aria-label', 'امسح المحادثة');
+    del.textContent = '✕';
+    del.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      chatDeleteChat(c.id);
+    });
+    row.appendChild(del);
+    box.appendChild(row);
+  });
+}
+
+function chatOpenChat(id) {
+  var c = null;
+  for (var i = 0; i < CHATS.list.length; i++) if (CHATS.list[i].id === id) c = { chat: CHATS.list[i] };
+  if (!c) return;
+  CHATS.curId = id;
+  chatMsgs = c.chat.msgs;
+  chatLastFiles = null;
+  chatShared = null;
+  chatNewArmed = false;
+  $('chatShareBox').hidden = true;
+  setChatStatus('');
+  $('chatRetryWrap').hidden = true;
+  if (typeof chatVoiceStop === 'function') chatVoiceStop();
+  chatListToggle(false);
+  chatSave();
+  chatListToggle(false);
+  chatRender();
+  chatRestoreAtts();
+}
+
+function chatDeleteChat(id) {
+  CHATS.list = CHATS.list.filter(function (c) { return c.id !== id; });
+  attDeleteChat(id);
+  if (!CHATS.list.length) {
+    CHATS.list.push({ id: chatUid(), at: new Date().toISOString(), updatedAt: new Date().toISOString(), msgs: [] });
+  }
+  if (CHATS.curId === id) {
+    var first = CHATS.list[0];
+    CHATS.curId = first.id;
+    chatMsgs = first.msgs;
+    chatLastFiles = null;
+  }
+  chatSave();
+  chatRenderList();
+  chatRender();
+}
+
 function b64urlFromBytes(bytes) {
   var bin = '';
   var chunk = 0x8000;
@@ -3345,6 +3629,7 @@ function closeChatSheet() {
   var sheet = $('chatSheet');
   if (!sheet || sheet.hidden) return;
   if (typeof chatVoiceStop === 'function') chatVoiceStop();
+  chatListToggle(false);
   sheet.hidden = true;
   document.body.classList.remove('chat-open');
   $('chatShareBox').hidden = true;
@@ -3426,6 +3711,7 @@ function chatVoiceToggle() {
   chatRender();
 }
 
+
 /* ---------- رسم الشات ---------- */
 function setChatStatus(msg, kind) {
   var el = $('chatStatus');
@@ -3491,7 +3777,8 @@ function chatRender() {
   $('chatShared').hidden = !chatShared;
   $('chatShareBtn').hidden = !!chatShared;
   $('chatShareBtn').disabled = !chatMsgs.length;
-  $('chatNewBtn').disabled = chatShared ? false : !chatMsgs.length;
+  $('chatNewBtn').disabled = false;
+  if ($('chatListBtn')) $('chatListBtn').textContent = 'محادثاتي (' + arDigits(CHATS.list.filter(function (c) { return c.msgs.length; }).length) + ')';
 
   log.scrollTop = log.scrollHeight;
 }
@@ -3585,6 +3872,7 @@ async function chatSendNow() {
     chatLastFiles = files;
   }
   chatMsgs.push(msg);
+  if (chatAtts.length) attSave(CHATS.curId, chatMsgs.length - 1, files);
   chatAtts = [];
   renderChatAtts();
   chatSave();
@@ -3661,26 +3949,29 @@ async function chatNativeShare() {
   } catch (e) { /* المستخدم قفل نافذة الشير */ }
 }
 
-function chatStartNew(force) {
-  if (!chatMsgs.length && !chatShared) return;
-  if (!force && !chatNewArmed) {
-    chatNewArmed = true;
-    $('chatNewBtn').textContent = 'متأكد؟ الشات هيتمسح';
-    setTimeout(function () {
-      chatNewArmed = false;
-      var b = $('chatNewBtn');
-      if (b) b.textContent = 'شات جديد';
-    }, 4000);
+function chatStartNew() {
+  /* شات جديد = محادثة جديدة في القايمة، والقديمة بتفضل محفوظة */
+  var cur = chatCurrent();
+  if (cur && !cur.msgs.length) {
+    chatListToggle(false);
+    chatRender();
     return;
   }
-  chatNewArmed = false;
-  $('chatNewBtn').textContent = 'شات جديد';
-  chatMsgs = [];
+  var chat = { id: chatUid(), at: new Date().toISOString(), updatedAt: new Date().toISOString(), msgs: [] };
+  CHATS.list.push(chat);
+  CHATS.curId = chat.id;
+  chatMsgs = chat.msgs;
+  chatLastFiles = null;
+  chatAtts = [];
+  renderChatAtts();
   chatShared = null;
-  chatSave();
+  chatNewArmed = false;
   $('chatShareBox').hidden = true;
   setChatStatus('');
   $('chatRetryWrap').hidden = true;
+  if (typeof chatVoiceStop === 'function') chatVoiceStop();
+  chatSave();
+  chatListToggle(false);
   if (NAV.cur === 'chat') history.replaceState({ inApp: true, screen: 'chat' }, '', '#/chat');
   chatRender();
 }
@@ -3700,6 +3991,7 @@ async function chatOpenSharedFromHash() {
     }).filter(function (m) { return m.t; });
     if (!msgs.length) throw new Error('الشات المشترك فاضي.');
     chatShared = { m: msgs };
+    chatListToggle(false);
     setChatStatus('');
   } catch (err) {
     console.error(err);
@@ -4831,8 +5123,14 @@ function init() {
   $('chatShareBtn').addEventListener('click', chatShareNow);
   $('chatCopyBtn').addEventListener('click', chatCopyLink);
   $('chatNativeShareBtn').addEventListener('click', chatNativeShare);
-  $('chatNewBtn').addEventListener('click', function () { chatStartNew(false); });
-  $('chatStartMine').addEventListener('click', function () { chatStartNew(true); });
+  $('chatNewBtn').addEventListener('click', function () { chatStartNew(); });
+  $('chatListBtn').addEventListener('click', function () { chatListToggle(true); });
+  $('chatListBack').addEventListener('click', function () { chatListToggle(false); });
+  $('chatListNew').addEventListener('click', function () { chatStartNew(); });
+  $('chatStartMine').addEventListener('click', function () {
+    chatStartNew();
+    setChatStatus('');
+  });
   noteLoadAll();
   noteBindAll();
   zipApplyNote();
