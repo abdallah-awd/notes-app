@@ -3525,7 +3525,7 @@ async function chatAsk() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(chatLastFiles && chatLastFiles.length
-          ? { messages: history, files: chatLastFiles.map(function (f) { return { mime: f.mime, data: f.data }; }) }
+          ? { messages: history, files: chatLastFiles.map(function (f) { return { mime: f.mime, data: f.data, name: f.name }; }) }
           : { messages: history })
       });
     } catch (e) {
@@ -3558,7 +3558,11 @@ async function chatSendNow() {
   }
   var input = $('chatInput');
   var text = String(input.value || '').trim();
-  if (!text && chatAtts.length) text = 'اقرا الملف المرفق ده ولخّصلي أهم اللي فيه، وبعدين اسألني لو محتاج توضيح.';
+  if (!text && chatAtts.length) {
+    text = chatAtts.length === 1
+      ? 'اقرا الملف المرفق ده ولخّصلي أهم اللي فيه، وبعدين اسألني لو محتاج توضيح.'
+      : 'اقرا الملفات المرفقة دي (' + arDigits(chatAtts.length) + ' ملفات) وجاوب على كل ملف لوحده بالترتيب، ومتسيبش أي ملف من غير إجابة.';
+  }
   if (!text) return;
   if (text.length > CHAT.maxInput) {
     setChatStatus('الرسالة طويلة قوي — ' + arDigits(CHAT.maxInput) + ' حرف كحد أقصى.', 'err');
@@ -4426,7 +4430,7 @@ function photoApplyNote() {
 /* ---------- مرفقات الشات (PDF وصور) ---------- */
 var chatAtts = [];        /* المرفقات المختارة قبل الإرسال */
 var chatLastFiles = null; /* مرفقات آخر رسالة، عشان أسئلة المتابعة */
-var CHAT_ATT = { maxFiles: 3, maxEachBytes: 6 * 1024 * 1024, maxTotalBytes: 10 * 1024 * 1024 };
+var CHAT_ATT = { maxFiles: 6, maxEachBytes: 6 * 1024 * 1024, maxTotalBytes: 10 * 1024 * 1024 };
 
 function chatAttSizeText(n) {
   return fmtSize(n);

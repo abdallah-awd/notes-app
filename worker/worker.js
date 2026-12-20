@@ -634,8 +634,14 @@ async function solve(request, env, origin) {
 const CHAT_MAX_MESSAGES = 24;                 // آخر ٢٤ رسالة بس اللي بتتبعت
 const CHAT_MAX_MESSAGE_CHARS = 6000;
 const CHAT_MAX_FILE_BYTES = 12 * 1024 * 1024;   // ١٢ ميجا للصور والـPDF المرفقة في الشات
-const CHAT_MAX_ATTACHMENTS = 3;
+const CHAT_MAX_ATTACHMENTS = 6;
 const CHAT_MAX_TOTAL_CHARS = 24000;
+
+/* أرقام عربية للعرض جوه الطلب */
+function arNum(n) {
+  const map = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+  return String(n).split('').map(function (d) { return map[+d] != null ? map[+d] : d; }).join('');
+}
 
 function buildChatSystemInstruction() {
   return [
@@ -643,8 +649,9 @@ function buildChatSystemInstruction() {
     'اتكلم بعربي فصيح بسيط. لو الطالب كتب بالإنجليزي، رد بالإنجليزي.',
     'اشرح خطوة بخطوة، وادّي مثال قصير، واسأل سؤال متابعة واحد بس في الآخر لو هيفيد.',
     'لو مع الرسالة ملف مرفق (PDF أو صورة ورق)، اقراه كويس واعتمد عليه في الإجابة، ولو حاجة مش واضحة فيه قول كده.',
+    'لو مع الرسالة أكتر من ملف: اقرا كل ملف فيهم، وتعامل مع كل ملف لوحده. لو الطالب طلب حل أو إجابة، جاوب على كل سؤال في كل ملف بالترتيب، وابدأ كل ملف بعنوان واضح زي «الورقة الأولى:» و«الورقة التانية:»، ومتسيبش أي ورقة من غير إجابة.',
     'لو السؤال مش واضح، اسأل توضيح بدل ما تخمّن.',
-    'لو الطالب طلب حل واجب أو امتحان: ساعده يفهم الطريقة، ومتكتبش إجابة نهائية جاهزة يسلّمها — خليه يحاول الأول.',
+    'لو الطالب طلب حل واجب أو امتحان: اكتب الإجابة الكاملة لكل سؤال (زي شاشة «حلّ لي امتحان» في التطبيق)، ووضّح سبب الإجابة في سطر قصير، وقول في الآخر إنه يراجعها قبل ما يسلّمها.',
     'الردود قصيرة ومنظمة: فقرات قصيرة أو نقط، من غير Markdown (مفيش ** ولا ### ولا جداول).',
     'لو حد سأل انت مين، قول إنك مساعد المذاكرة بتاع التطبيق.',
     'لو الطلب بعيد عن الدراسة خالص، رجّع الطالب للمذاكرة بلطف في سطر واحد.'
@@ -694,6 +701,7 @@ async function chat(request, env, origin) {
   }
   const fileParts = [];
   let fileBytes = 0;
+  let fileIdx = 0;
   for (const f of files) {
     const fmime = String(f && f.mime || '').toLowerCase();
     const fdata = String(f && f.data || '');
@@ -703,6 +711,10 @@ async function chat(request, env, origin) {
     if (fileBytes > CHAT_MAX_FILE_BYTES) {
       return fail('too_big', 'الملفات المرفقة كبيرة قوي. خليها أقل من ١٢ ميجا.', 413, origin);
     }
+    const fname = String(f && f.name || '').trim().slice(0, 120);
+    const isPdf = fmime === 'application/pdf';
+    fileIdx += 1;
+    fileParts.push({ text: 'الملف ' + arNum(fileIdx) + ': ' + (fname || (isPdf ? 'PDF' : 'صورة')) + (isPdf ? ' (PDF)' : ' (صورة)') });
     fileParts.push({ inline_data: { mime_type: fmime, data: fdata } });
   }
 
@@ -719,12 +731,12 @@ async function chat(request, env, origin) {
         contents: tail.map(function (m, idx) {
           const parts = [{ text: m.text }];
           if (fileParts.length && idx === tail.length - 1) {
-            parts.push({ text: 'المرفقات مع الرسالة دي:' });
-            for (const fp of fileParts) parts.push(fp);
+            parts.push({ text: 'المرفقات مع الرسالة دي (' + fileParts.length + ' ملف) — اقرا كل ملف فيهم وجاوب عليه لوحده:' });
+            fileParts.forEach(function (fp, k) { parts.push(fp); });
           }
           return { role: m.role, parts: parts };
         }),
-        generationConfig: { temperature: 0.7, maxOutputTokens: 2048 }
+        generationConfig: { temperature: 0.6, maxOutputTokens: 4096 }
       })
     });
   } catch (e) {
