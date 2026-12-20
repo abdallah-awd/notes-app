@@ -761,3 +761,11 @@ body.chat-open{overflow:hidden}
 }
 .chat-ctx b{font-size:12.5px;color:#d7ffd0}
 .chat-ctx span{font-size:11.5px;color:var(--muted)}
+
+/* ===== شات عام / مساعد الموقع ===== */
+.chat-mode{
+  flex:0 0 auto;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;
+  border:1px solid rgba(157,255,139,.4);background:rgba(34,197,94,.14);color:#d7ffd0;white-space:nowrap;
+}
+.chat-mode.is-general{border-color:rgba(129,140,248,.55);background:rgba(99,102,241,.2);color:#dfe1ff}
+.chat-list-new.is-general{border-color:rgba(129,140,248,.55);background:rgba(99,102,241,.2);color:#dfe1ff}

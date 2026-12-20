@@ -3279,7 +3279,7 @@ function chatTitleOf(c) {
   }
   var t = first || (c.msgs[0] && c.msgs[0].t) || '';
   t = String(t).replace(/\s+/g, ' ').trim();
-  if (!t) return (c.ctx && c.ctx.label) ? c.ctx.label : 'محادثة جديدة';
+  if (!t) return (c.ctx && c.ctx.label) ? c.ctx.label : (c.mode === 'general' ? 'شات عام جديد' : 'محادثة جديدة');
   return t.length > 42 ? t.slice(0, 42) + '…' : t;
 }
 
@@ -3313,6 +3313,7 @@ function chatSave() {
           at: x.at,
           updatedAt: x.updatedAt || x.at,
           ctx: x.ctx || null,
+          mode: x.mode === 'general' ? 'general' : 'site',
           msgs: (x.msgs || []).slice(-160).map(function (m) {
             var o = { r: m.r, t: m.t, at: m.at };
             if (m.att) o.att = m.att;
@@ -3338,6 +3339,7 @@ function chatLoad() {
           at: String(c.at || ''),
           updatedAt: String(c.updatedAt || c.at || ''),
           ctx: (c.ctx && c.ctx.text) ? { label: String(c.ctx.label || ''), text: String(c.ctx.text) } : null,
+          mode: c.mode === 'general' ? 'general' : 'site',
           msgs: (Array.isArray(c.msgs) ? c.msgs : []).map(function (m) {
             return {
               r: m && m.r === 'a' ? 'a' : 'u',
@@ -3498,7 +3500,7 @@ function chatRenderList() {
     t.textContent = chatTitleOf(c);
     var meta = document.createElement('span');
     meta.className = 'chat-list-meta';
-    meta.textContent = chatDateOf(c) + ' · ' + arDigits(c.msgs.length) + ' رسالة' +
+    meta.textContent = (c.mode === 'general' ? '🌐 ' : '') + chatDateOf(c) + ' · ' + arDigits(c.msgs.length) + ' رسالة' +
       (c.msgs.some(function (m) { return m.att && m.att.length; }) ? ' · 📎' : '');
     main.appendChild(t);
     main.appendChild(meta);
@@ -3731,6 +3733,7 @@ function chatStartFrom(label, text) {
     at: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     msgs: [],
+    mode: 'site',
     ctx: { label: label, text: ctxText }
   };
   CHATS.list.push(chat);
@@ -3857,7 +3860,20 @@ function chatRender() {
   var log = $('chatLog');
   log.innerHTML = '';
 
-  var curCtx = (!chatShared && chatCurrent()) ? chatCurrent().ctx : null;
+  var curChat = (!chatShared && chatCurrent()) ? chatCurrent() : null;
+  var curCtx = curChat ? curChat.ctx : null;
+  var badge = $('chatModeBadge');
+  if (badge) {
+    var gm = curChat && curChat.mode === 'general';
+    badge.textContent = gm ? '🌐 شات عام' : '🎓 مساعد الموقع';
+    badge.classList.toggle('is-general', !!gm);
+  }
+  var inp = $('chatInput');
+  if (inp) {
+    inp.placeholder = (curChat && curChat.mode === 'general')
+      ? 'اسأل في أي حاجة…'
+      : 'اكتب سؤالك… (الموقع والمنهج)';
+  }
   if (curCtx && curCtx.label) {
     var banner = document.createElement('div');
     banner.className = 'chat-ctx';
@@ -3932,6 +3948,7 @@ async function chatAsk() {
             payload.files = chatLastFiles.map(function (f) { return { mime: f.mime, data: f.data, name: f.name }; });
           }
           if (cur && cur.ctx && cur.ctx.text) payload.context = cur.ctx.text;
+          payload.mode = (cur && cur.mode === 'general') ? 'general' : 'site';
           return payload;
         })())
       });
@@ -4069,7 +4086,8 @@ async function chatNativeShare() {
   } catch (e) { /* المستخدم قفل نافذة الشير */ }
 }
 
-function chatStartNew() {
+function chatStartNew(mode) {
+  mode = mode === 'general' ? 'general' : 'site';
   /* شات جديد = محادثة جديدة في القايمة، والقديمة بتفضل محفوظة */
   var cur = chatCurrent();
   if (cur && !cur.msgs.length) {
@@ -4077,7 +4095,7 @@ function chatStartNew() {
     chatRender();
     return;
   }
-  var chat = { id: chatUid(), at: new Date().toISOString(), updatedAt: new Date().toISOString(), msgs: [] };
+  var chat = { id: chatUid(), at: new Date().toISOString(), updatedAt: new Date().toISOString(), msgs: [], mode: mode };
   CHATS.list.push(chat);
   CHATS.curId = chat.id;
   chatMsgs = chat.msgs;
@@ -5253,7 +5271,9 @@ function init() {
   $('zipAskBtn').addEventListener('click', function () { chatStartFrom('ضغط PDF', zipContextText()); });
   $('buildAskBtn').addEventListener('click', function () { chatStartFrom('ملف PDF من صور', buildContextText()); });
   $('chatListBack').addEventListener('click', function () { chatListToggle(false); });
-  $('chatListNew').addEventListener('click', function () { chatStartNew(); });
+  $('chatListNew').addEventListener('click', function () { chatStartNew('site'); });
+  $('chatGeneralBtn').addEventListener('click', function () { chatStartNew('general'); });
+  $('chatListGeneral').addEventListener('click', function () { chatStartNew('general'); });
   $('chatStartMine').addEventListener('click', function () {
     chatStartNew();
     setChatStatus('');
