@@ -3290,6 +3290,46 @@ function chatShareUrl(code) {
   return location.origin + location.pathname + '#/chat?s=' + code;
 }
 
+/* ---------- فتح وقفل الشات كـ bottom sheet ---------- */
+function chatSheetIsOpen() {
+  var sheet = $('chatSheet');
+  return !!sheet && !sheet.hidden;
+}
+
+function openChatSheet() {
+  var sheet = $('chatSheet');
+  if (!sheet || !sheet.hidden) return;
+  sheet.hidden = false;
+  document.body.classList.add('chat-open');
+  chatRender();
+  setTimeout(function () {
+    var input = $('chatInput');
+    if (input && !chatShared) { try { input.focus({ preventScroll: true }); } catch (e) { } }
+  }, 260);
+}
+
+function closeChatSheet() {
+  var sheet = $('chatSheet');
+  if (!sheet || sheet.hidden) return;
+  sheet.hidden = true;
+  document.body.classList.remove('chat-open');
+  $('chatShareBox').hidden = true;
+  var input = $('chatInput');
+  if (input) input.blur();
+}
+
+/* القفل بالزر أو بالضغط بره */
+function requestCloseChatSheet() {
+  var fromRoute = NAV.cur === 'chat';
+  closeChatSheet();
+  if (fromRoute) {
+    if (history.state && history.state.inApp && history.length > 1) history.back();
+    else navGo('home');
+    return;
+  }
+  if (history.state && history.state.sheet === 'chat') history.back();
+}
+
 /* ---------- رسم الشات ---------- */
 function setChatStatus(msg, kind) {
   var el = $('chatStatus');
@@ -3496,7 +3536,7 @@ function chatStartNew(force) {
   $('chatShareBox').hidden = true;
   setChatStatus('');
   $('chatRetryWrap').hidden = true;
-  history.replaceState({ inApp: true, screen: 'chat' }, '', '#/chat');
+  if (NAV.cur === 'chat') history.replaceState({ inApp: true, screen: 'chat' }, '', '#/chat');
   chatRender();
 }
 
@@ -3831,6 +3871,12 @@ function navPlaceShared(name) {
 }
 
 function navApply(name) {
+  if (name === 'chat') {
+    NAV.cur = 'chat';
+    openChatSheet();
+    return;
+  }
+  closeChatSheet();
   NAV.cur = name;
   NAV.names.forEach(function (n) {
     var el = document.getElementById('s-' + n);
@@ -3855,6 +3901,7 @@ function navGo(name) {
 
 /* الرجوع: نقفل أي حاجة مفتوحة الأول، وبعدين نرجع خطوة في تاريخ التطبيق */
 function navBack() {
+  if (chatSheetIsOpen()) { requestCloseChatSheet(); return; }
   if (cam) { closeCamera(); return; }
   if (ce) { closeCornerEditor(false); return; }
   if (navBlockedByWork()) return;   /* فيه شغل شغّال — منسيبش الشاشة في نصه */
@@ -3893,6 +3940,7 @@ function initNav() {
   }
 
   window.addEventListener('popstate', function (e) {
+    if (chatSheetIsOpen() && !(e.state && e.state.screen === 'chat')) { closeChatSheet(); return; }
     if (cam) { closeCamera(); navHold(); return; }
     if (ce) { closeCornerEditor(false); navHold(); return; }
     if (navBlockedByWork()) { navHold(); return; }
@@ -4019,7 +4067,19 @@ function init() {
   renderSolveFiles();
 
   /* شات مع المساعد */
-  $('chatFab').addEventListener('click', function () { navGo('chat'); });
+  $('chatFab').addEventListener('click', function () {
+    if (chatSheetIsOpen()) return;
+    history.pushState({ inApp: true, screen: NAV.cur, sheet: 'chat' }, '', navHash(NAV.cur));
+    openChatSheet();
+  });
+  $('chatClose').addEventListener('click', requestCloseChatSheet);
+  $('chatBackdrop').addEventListener('click', requestCloseChatSheet);
+  $('chatSheet').addEventListener('click', function (e) {
+    if (e.target === this) requestCloseChatSheet();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && chatSheetIsOpen()) requestCloseChatSheet();
+  });
   chatLoad();
   $('chatSend').addEventListener('click', chatSendNow);
   $('chatInput').addEventListener('keydown', function (e) {
