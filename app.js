@@ -3868,6 +3868,8 @@ function chatRender() {
     badge.textContent = gm ? '🌐 شات عام' : '🎓 مساعد الموقع';
     badge.classList.toggle('is-general', !!gm);
   }
+  var toolsRow = $('chatTools');
+  if (toolsRow) toolsRow.hidden = !!(curChat && curChat.mode === 'general') || !!chatShared;
   var inp = $('chatInput');
   if (inp) {
     inp.placeholder = (curChat && curChat.mode === 'general')
@@ -5273,6 +5275,13 @@ function init() {
   $('chatCopyBtn').addEventListener('click', chatCopyLink);
   $('chatNativeShareBtn').addEventListener('click', chatNativeShare);
   $('chatNewBtn').addEventListener('click', function () { chatStartNew(); });
+  document.querySelectorAll('#chatTools .chat-tool').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var tool = b.dataset.tool;
+      closeChatSheet();
+      setTimeout(function () { navGo(tool); }, 60);
+    });
+  });
   $('chatListBtn').addEventListener('click', function () { chatListToggle(true); });
   $('examAskBtn').addEventListener('click', function () { chatStartFrom('امتحان المنهج', examContextText()); });
   $('solveAskBtn').addEventListener('click', function () { chatStartFrom('حل الامتحان', solveContextText()); });
